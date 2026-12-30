@@ -246,6 +246,13 @@ function Apply-UpdateZip([string]$ZipFile, [string]$Stamp = "") {
       $sub = Join-Path $tempDir $candidate
       if (Test-Path $sub) { $srcRoot = $sub; break }
     }
+    if ($srcRoot -eq $tempDir) {
+      # Handle GitHub zipball single top-level folder (e.g. quinineclint-ui-aunties-eyes-<sha>/)
+      $topItems = @(Get-ChildItem -Path $tempDir -Force)
+      if ($topItems.Count -eq 1 -and $topItems[0].PSIsContainer) {
+        $srcRoot = $topItems[0].FullName
+      }
+    }
 
     Write-Host "Copying updated files (keeping data\, password, camera names & map safe)..." -ForegroundColor Yellow
     Get-ChildItem -Path $srcRoot -Force | ForEach-Object {
@@ -281,10 +288,11 @@ function Check-GitHubAutoUpdate {
       return $false
     }
     $asset = $rel.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
-    if (-not $asset -or -not $asset.browser_download_url) { return $false }
+    $dlUrl = if ($asset -and $asset.browser_download_url) { $asset.browser_download_url } else { $rel.zipball_url }
+    if (-not $dlUrl) { return $false }
     Write-Host "New version found on GitHub: v$remoteTag (you have v$localVer). Updating automatically..." -ForegroundColor Green
     $dlPath = Join-Path $env:TEMP ("aunties-eyes-" + $remoteTag + ".zip")
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $dlPath -UseBasicParsing -TimeoutSec 60
+    Invoke-WebRequest -Uri $dlUrl -OutFile $dlPath -UseBasicParsing -TimeoutSec 60 -Headers @{ "User-Agent" = "AuntiesEyes-Updater" }
     if ((Test-Path $dlPath) -and ((Get-Item $dlPath).Length -gt 10240)) {
       Apply-UpdateZip -ZipFile $dlPath -Stamp "gh:$remoteTag"
       Remove-Item -Path $dlPath -Force -ErrorAction SilentlyContinue
