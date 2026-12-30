@@ -1,4 +1,4 @@
-=== Auntie's Eyes v7.3.0 for Windows (JA-D300 KP2P + GitHub Auto-Update) ===
+=== Auntie's Eyes v7.4.0 for Windows (JA-D300 KP2P + GitHub Auto-Update) ===
 
 Welcome, Nephew & Niece!
 
@@ -20,6 +20,18 @@ EASY START, STOP & AUTO-UPDATE:
 - Stopping anytime:
   * Click the red Power button inside Auntie's Eyes (top right), OR
   * Click the "Stop Auntie's Eyes" shortcut on your Desktop / Start Menu.
+
+NEW IN v7.4.0:
+- Live Camera Mic Audio + Speaker Output Selector ("Soundboard"):
+  streams live incoming ADTS AAC camera mic audio over /api/audio-in/<ch>/stream
+  (via kp2p.js --audio-out), lets you pick your exact PC speaker/headphones
+  (Chrome/Edge setSinkId) AND PC mic for recording custom clips.
+- Customizable Visual Soundboard ("Soundboard" / Talkbox button): movable,
+  resizable button board with 8 ready-to-use pads where you can upload ANY
+  related image, upload ANY sound clip (.mp3/.wav/.ogg/.m4a/.webm), or record
+  straight from your PC mic — and route to PC Speaker, Camera Speaker, or Both!
+- Includes v7.3.3 (stay in SD until detection -> boost only detecting cam to HD)
+  and v7.3.2 (movable, resizable, customizable Talkbox & floating boxes).
 
 NEW IN v7.3.0:
 - Sentry Search Mode ("Sentry"): PTZ-enabled cameras sweep left/right/up/down

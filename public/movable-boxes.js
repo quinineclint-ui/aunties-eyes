@@ -7,6 +7,7 @@
 
   const BOX_DEFS = [
     { id: 'talkbox-panel', label: 'Talkbox & Comms', handleSel: '.tb-head', minW: 230, minH: 120, fixed: true },
+    { id: 'soundboard-panel', label: 'Soundboard & Audio I/O', handleSel: '.tb-head', minW: 260, minH: 180, fixed: true },
     { id: 'map-info-packet', label: 'Map Info Packet', handleSel: '.mip-head', minW: 200, minH: 90, fixed: false },
     { id: 'v9-fb-toast', label: 'Detection Feedback', handleSel: '.ae-min-keep', minW: 210, minH: 60, fixed: true },
     { id: 'toast-stack', label: 'Alert Toasts', handleSel: '.ae-movable-toast-bar', minW: 200, minH: 40, fixed: true, noResize: true }
