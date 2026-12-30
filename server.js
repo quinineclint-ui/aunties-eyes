@@ -56,10 +56,11 @@ const { getEmergencyState, triggerAutoAllLiveForDetection, listLiveObjects, upse
 const { handleV5Routes } = require('./lib/routes-v5');
 const { handleV6Routes } = require('./lib/routes-v6');
 const { handleV7Routes } = require('./lib/routes-v7');
-const { pickDeterrentForDetection } = require('./lib/deterrents');
+const { loadDeterrents, pickDeterrentForDetection } = require('./lib/deterrents');
 const { processPtzTracking } = require('./lib/ptz-tracker');
+const { startSpotlightPattern, stopAllSpotlightPatterns } = require('./lib/spotlight-patterns');
 const { handleV8Routes } = require('./lib/routes-v8');
-const { probeKp2pHello, checkFfmpeg, shutdownAll: shutdownKp2p } = require('./lib/kp2p-bridge');
+const { probeKp2pHello, checkFfmpeg, sendControlCommand, shutdownAll: shutdownKp2p } = require('./lib/kp2p-bridge');
 
 async function sendPtzCommand(cam, command) {
   if (!cam) return { ok: false, error: 'No camera' };
@@ -112,6 +113,13 @@ async function restoreAllLights(reason = 'manual') {
     clearTimeout(lightRevertTimer);
     lightRevertTimer = null;
   }
+  const cfg = loadConfig();
+  stopAllSpotlightPatterns({
+    sendControlFn: sendControlCommand,
+    broadcastSse,
+    isDemo: cfg.mode !== 'live',
+    reason
+  });
   const lighting = loadLighting();
   const prev = activeLightAlert;
   activeLightAlert = null;
@@ -644,6 +652,18 @@ async function processDetection(body) {
         cameraId: event.cameraId,
         cameraName: event.cameraName
       });
+      const detCfg = loadDeterrents();
+      if (detCfg.flashCameraLight && cam) {
+        deterrentResult.spotlight = startSpotlightPattern({
+          camera: cam,
+          pattern: detCfg.spotlightPattern || 'alert_flash',
+          durationSec: detCfg.spotlightDurationSec || 20,
+          mode: config.mode || 'demo',
+          sendControlFn: sendControlCommand,
+          broadcastSse,
+          reason: `deterrent:${deterrentResult.preset.name}`
+        });
+      }
     }
   } catch (err) {
     console.warn('Deterrent trigger skipped:', err.message);

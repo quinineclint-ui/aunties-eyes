@@ -1,4 +1,4 @@
-=== Auntie's Eyes v7.1.0 for Windows (JA-D300 KP2P + GitHub Auto-Update) ===
+=== Auntie's Eyes v7.2.0 for Windows (JA-D300 KP2P + GitHub Auto-Update) ===
 
 Welcome, Nephew & Niece!
 
@@ -20,6 +20,12 @@ EASY START, STOP & AUTO-UPDATE:
 - Stopping anytime:
   * Click the red Power button inside Auntie's Eyes (top right), OR
   * Click the "Stop Auntie's Eyes" shortcut on your Desktop / Start Menu.
+
+NEW IN v7.2.0:
+- Camera Spotlight ON/OFF Flash Deterrent (inside "Deterrents"): pick Solid ON,
+  Slow Pulse (3s/2s), Alert Flash (1.5s/1.5s), or Deterrent Flash (1s/1s) with
+  a 5-30s solar-battery safety cap. Syncs automatically when a deterrent fires
+  and stops cleanly with "Stop All Alarms".
 
 NEW IN v7.1.0:
 - Selectable Audio Deterrents ("Deterrents"): 10 built-in presets (Lion's

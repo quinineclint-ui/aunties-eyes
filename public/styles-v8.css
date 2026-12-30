@@ -73,3 +73,20 @@
 .v8-handoff-line {
   animation: v8Dash 0.8s linear infinite;
 }
+
+.cam-v8-flash-badge {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.25);
+  border: 1px solid #facc15;
+  color: #fef08a;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+.cam-v8-flash-badge.on {
+  background: rgba(250, 204, 21, 0.92);
+  color: #0f172a;
+}

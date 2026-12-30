@@ -307,6 +307,18 @@
           <button type="button" class="btn-primary" id="det-save-cfg" style="margin-left:auto;padding:4px 12px;font-size:.78rem">Save Rules</button>
         </div>
         <div class="meta">Trusted/family identities never trigger deterrents automatically unless you explicitly assign one below. Mind local neighbor noise ordinances.</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(250,204,21,0.08);border:1px solid rgba(250,204,21,0.28)">
+          <label class="check-item" style="font-size:.78rem"><input type="checkbox" id="det-flash-chk"${det.flashCameraLight !== false ? ' checked' : ''} /> <strong>Flash camera spotlight (ON/OFF)</strong></label>
+          <select id="det-flash-pattern" style="font-size:.76rem">
+            <option value="solid"${det.spotlightPattern === 'solid' ? ' selected' : ''}>Solid ON</option>
+            <option value="slow_pulse"${det.spotlightPattern === 'slow_pulse' ? ' selected' : ''}>Slow Pulse (3s / 2s)</option>
+            <option value="alert_flash"${(det.spotlightPattern || 'alert_flash') === 'alert_flash' ? ' selected' : ''}>Alert Flash (1.5s / 1.5s)</option>
+            <option value="deterrent_flash"${det.spotlightPattern === 'deterrent_flash' ? ' selected' : ''}>Deterrent Flash (1s / 1s)</option>
+          </select>
+          <label style="font-size:.76rem">Cap (sec): <input id="det-flash-dur" type="number" min="5" max="30" value="${esc(det.spotlightDurationSec || 20)}" style="width:52px" /></label>
+          <button type="button" class="btn-secondary" id="det-flash-test" style="padding:2px 8px;font-size:.72rem">Test Flash</button>
+          <button type="button" class="btn-ghost" id="det-flash-stop" style="padding:2px 8px;font-size:.72rem">Stop</button>
+        </div>
         <div class="v6-grid-2" style="margin-top:6px">
           <label class="field"><span>Wildlife / Unidentified Animals</span><select id="det-map-wildlife">${optHtml(det.assignments?.wildlife)}</select></label>
           <label class="field"><span>Unknown Person (Alert)</span><select id="det-map-unknown_person">${optHtml(det.assignments?.unknown_person)}</select></label>
@@ -369,6 +381,9 @@
             respectQuietHours: $('#det-quiet-chk', body).checked,
             quietStart: $('#det-q-start', body).value || '23:00',
             quietEnd: $('#det-q-end', body).value || '06:30',
+            flashCameraLight: $('#det-flash-chk', body).checked,
+            spotlightPattern: $('#det-flash-pattern', body).value,
+            spotlightDurationSec: Number($('#det-flash-dur', body).value) || 20,
             assignments: {
               wildlife: $('#det-map-wildlife', body).value,
               unknown_person: $('#det-map-unknown_person', body).value,
@@ -379,8 +394,32 @@
             }
           }
         });
-        toast('Saved audio deterrent rules');
+        toast('Saved audio & spotlight deterrent rules');
       } catch (err) { toast(err.message, 'error'); }
+    };
+
+    $('#det-flash-test', body).onclick = async () => {
+      const st = window.EseeBridge?.getState?.();
+      const camId = st?.selectedCameraId || st?.cameras?.[0]?.id;
+      if (!camId) return toast('No active camera selected', 'error');
+      try {
+        const res = await api(`/api/cameras/${encodeURIComponent(camId)}/spotlight-pattern`, {
+          method: 'POST',
+          body: {
+            pattern: $('#det-flash-pattern', body).value,
+            durationSec: Number($('#det-flash-dur', body).value) || 20
+          }
+        });
+        toast(`Spotlight ${res.label} started on ${res.cameraName} (${res.durationSec}s)${res.simulated ? ' [demo]' : ''}`);
+      } catch (err) { toast(err.message, 'error'); }
+    };
+
+    $('#det-flash-stop', body).onclick = async () => {
+      const st = window.EseeBridge?.getState?.();
+      const camId = st?.selectedCameraId || st?.cameras?.[0]?.id;
+      if (!camId) return;
+      await api(`/api/cameras/${encodeURIComponent(camId)}/spotlight-pattern/stop`, { method: 'POST' }).catch(() => {});
+      toast('Stopped camera spotlight flash');
     };
 
     $$('.det-id-sel', body).forEach((sel) => {
@@ -626,6 +665,27 @@
         try {
           const d = JSON.parse(ev.data);
           if (d?.kind === 'home_reset') toast(`PTZ ${d.cameraName}: Returned to OG (${d.preset})`);
+        } catch { /* ignore */ }
+      });
+      es.addEventListener('spotlight_pattern', (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          if (!d?.cameraId) return;
+          const tile = document.querySelector(`#camera-grid .cam-tile[data-cam-id="${CSS.escape(d.cameraId)}"]`);
+          const topBar = tile?.querySelector('.cam-osd-top');
+          if (!topBar) return;
+          let badge = topBar.querySelector('.cam-v8-flash-badge');
+          if (!d.active) {
+            if (badge) badge.remove();
+            return;
+          }
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'cam-v8-flash-badge';
+            topBar.appendChild(badge);
+          }
+          badge.className = 'cam-v8-flash-badge' + (d.currentOn ? ' on' : '');
+          badge.textContent = d.currentOn ? `💡 FLASH ON${d.simulated ? ' (sim)' : ''}` : `💡 FLASH OFF`;
         } catch { /* ignore */ }
       });
       v8.sse = es;
