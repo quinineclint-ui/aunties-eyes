@@ -478,10 +478,16 @@
       host.style.cssText = 'position:fixed;bottom:48px;right:14px;z-index:900;background:rgba(10,16,26,0.95);border:1px solid rgba(148,163,184,0.35);border-radius:10px;padding:8px 10px;font-size:.76rem;color:#e2e8f0;max-width:340px;box-shadow:0 8px 24px rgba(0,0,0,0.45)';
       document.body.appendChild(host);
     }
+    let inner = host.querySelector('.v9-fb-inner');
+    if (!inner) {
+      inner = document.createElement('div');
+      inner.className = 'v9-fb-inner';
+      host.appendChild(inner);
+    }
     const vLabel = verification?.verdict === 'checking'
       ? `Checking (${verification.framesSeen || 1} frame)`
       : (verification?.verdict === 'full_alarm' ? 'EMERGENCY' : 'Verified Alert');
-    host.innerHTML = `
+    inner.innerHTML = `
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
         <strong>${esc(vLabel)} · ${esc(evt.cameraName || 'Camera')}</strong>
         <button type="button" id="v9-fb-x" style="background:none;border:none;color:#94a3b8;cursor:pointer">✕</button>
