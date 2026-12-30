@@ -327,10 +327,11 @@
           const upcoming = peekNextRotationCamera();
           if (upcoming && upcoming.id !== state.selectedCameraId && state.rotationPrewarmedCamId !== upcoming.id) {
             state.rotationPrewarmedCamId = upcoming.id;
+            const warmStream = cameraQuality(upcoming) === 'sub' ? 1 : 0;
             fetch('/api/fastload/warmup', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ cameraId: upcoming.id, stream: 1, holdSec: Math.round(leadMs / 1000) + 8 })
+              body: JSON.stringify({ cameraId: upcoming.id, stream: warmStream, holdSec: Math.round(leadMs / 1000) + 8 })
             }).catch(() => {});
           }
         }
