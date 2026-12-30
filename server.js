@@ -407,7 +407,8 @@ function buildPublicState(config, go2rtcStatus, aiStatus) {
       waitForFirstFrame: config.slideshow?.waitForFirstFrame !== false,
       prewarmLeadSec: Math.max(4, Math.min(25, Number(config.slideshow?.prewarmLeadSec) || 9)),
       warmStandbySec: Math.max(4, Math.min(45, Number(config.slideshow?.warmStandbySec) || 18)),
-      maxWaitLoadSec: Math.max(10, Math.min(60, Number(config.slideshow?.maxWaitLoadSec) || 30))
+      maxWaitLoadSec: Math.max(10, Math.min(60, Number(config.slideshow?.maxWaitLoadSec) || 30)),
+      autoHdOnDetect: config.slideshow?.autoHdOnDetect !== false
     },
     notifications: {
       soundEnabled: config.notifications?.soundEnabled !== false,
@@ -886,6 +887,7 @@ async function handleApi(req, res, url) {
       if (body.slideshow.maxWaitLoadSec !== undefined) {
         config.slideshow.maxWaitLoadSec = Math.max(10, Math.min(60, Number(body.slideshow.maxWaitLoadSec) || 30));
       }
+      if (body.slideshow.autoHdOnDetect !== undefined) config.slideshow.autoHdOnDetect = Boolean(body.slideshow.autoHdOnDetect);
       if (body.slideshow.defaultDurationSec !== undefined) {
         const dur = Math.max(3, Math.min(180, Number(body.slideshow.defaultDurationSec) || 12));
         config.slideshow.defaultDurationSec = dur;
@@ -965,6 +967,7 @@ async function handleApi(req, res, url) {
       if (body.slideshow.maxWaitLoadSec !== undefined) {
         config.slideshow.maxWaitLoadSec = Math.max(10, Math.min(60, Number(body.slideshow.maxWaitLoadSec) || 30));
       }
+      if (body.slideshow.autoHdOnDetect !== undefined) config.slideshow.autoHdOnDetect = Boolean(body.slideshow.autoHdOnDetect);
       if (body.slideshow.defaultDurationSec !== undefined) {
         const dur = Math.max(3, Math.min(180, Number(body.slideshow.defaultDurationSec) || 12));
         config.slideshow.defaultDurationSec = dur;

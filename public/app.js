@@ -48,7 +48,8 @@
       waitForFirstFrame: true,
       prewarmLeadSec: 9,
       warmStandbySec: 18,
-      maxWaitLoadSec: 30
+      maxWaitLoadSec: 30,
+      autoHdOnDetect: true
     },
     notifications: { soundEnabled: true, webhookUrl: '', webhookFormat: 'json', aiWorkerUrl: 'http://127.0.0.1:8000' },
     nvr: { host: '', port: 554, httpPort: 80, bubblePort: 34567, username: 'admin', hasPassword: false, protocol: 'rtsp', channels: 4 },
@@ -88,6 +89,8 @@
     overlayByCamera: {}, // cameraId -> latest detection event for bounding box overlay
 
     qualityOverrides: {},
+    hdBoostByCam: {},   // cameraId -> expiresAtMs (ONLY cameras with active detection jump to HD!)
+    hdBoostTimers: {},  // cameraId -> timeoutId
     nightOverrides: {},
     zoomLevels: {},
     activePlayers: new Map(),
@@ -159,8 +162,38 @@
     return state.cameras.find((c) => c.id === id) || null;
   }
 
+  function isCamHdBoosted(camId) {
+    return Boolean(camId && (state.hdBoostByCam[camId] || 0) > Date.now());
+  }
+
+  function boostCameraHdForDetection(camId, holdSec = 20) {
+    if (!camId || state.slideshow.autoHdOnDetect === false) return false;
+    const wasBoosted = isCamHdBoosted(camId);
+    const ms = Math.max(5, Math.min(300, Number(holdSec) || 20)) * 1000;
+    state.hdBoostByCam[camId] = Date.now() + ms;
+    if (state.hdBoostTimers[camId]) clearTimeout(state.hdBoostTimers[camId]);
+    state.hdBoostTimers[camId] = setTimeout(() => {
+      delete state.hdBoostTimers[camId];
+      delete state.hdBoostByCam[camId];
+      if (state.view === 'live') renderLiveGrid();
+    }, ms + 250);
+    return !wasBoosted;
+  }
+
+  function clearAllHdBoosts() {
+    for (const id of Object.keys(state.hdBoostTimers)) {
+      clearTimeout(state.hdBoostTimers[id]);
+    }
+    state.hdBoostTimers = {};
+    state.hdBoostByCam = {};
+  }
+
   function cameraQuality(cam) {
-    return state.qualityOverrides[cam.id] || cam.preferredQuality || 'main';
+    if (state.qualityOverrides[cam.id]) return state.qualityOverrides[cam.id];
+    if (state.slideshow.autoHdOnDetect !== false) {
+      return isCamHdBoosted(cam.id) ? 'main' : 'sub';
+    }
+    return cam.preferredQuality || 'main';
   }
 
   function cameraNight(cam) {
@@ -723,7 +756,7 @@
         </div>
         <div class="cam-osd-right">
           <span class="osd-rec"><span class="rec-dot"></span>REC</span>
-          <span class="osd-pill">${quality === 'main' ? 'HD' : 'SD'}</span>
+          <span class="osd-pill"${isCamHdBoosted(cam.id) && quality === 'main' ? ' style="background:rgba(245,158,11,0.28);border-color:#f59e0b;color:#fde68a"' : ''}>${quality === 'main' ? (isCamHdBoosted(cam.id) ? 'HD·DET' : 'HD') : 'SD'}</span>
           <span class="osd-clock" data-clock></span>
         </div>
       </div>
@@ -865,7 +898,13 @@
         renderHeader();
         renderLiveGrid();
       } else if (act === 'quality') {
-        state.qualityOverrides[cam.id] = cameraQuality(cam) === 'main' ? 'sub' : 'main';
+        const nextQ = cameraQuality(cam) === 'main' ? 'sub' : 'main';
+        state.qualityOverrides[cam.id] = nextQ;
+        if (nextQ === 'sub' && state.hdBoostTimers[cam.id]) {
+          clearTimeout(state.hdBoostTimers[cam.id]);
+          delete state.hdBoostTimers[cam.id];
+          delete state.hdBoostByCam[cam.id];
+        }
         renderLiveGrid();
       } else if (act === 'night') {
         state.nightOverrides[cam.id] = !cameraNight(cam);
@@ -1431,10 +1470,11 @@
       state.layout = state.preDetectLayout;
       state.preDetectLayout = null;
     }
+    clearAllHdBoosts();
     document.dispatchEvent(new CustomEvent('esee:detection-all-live', { detail: { active: false } }));
     renderHeader();
     renderLiveGrid();
-    toast('Quiet — returned to normal Solar Eco / Rotation view');
+    toast('Quiet — returned to normal Solar Eco / SD view');
   }
 
   function handleIncomingDetection(msg) {
@@ -1455,10 +1495,13 @@
         : (triggerMode === 'all' ? action !== 'suppress' : (action === 'full_alarm' || action === 'notify')));
 
     let switchedCamera = false;
-    if (matchesTrigger && evt.cameraId && (state.slideshow.autoSwitchOnDetect !== false || state.slideshow.allLiveOnDetect !== false)) {
+    let boostedToHd = false;
+    if (matchesTrigger && evt.cameraId && (state.slideshow.autoSwitchOnDetect !== false || state.slideshow.allLiveOnDetect !== false || state.slideshow.autoHdOnDetect !== false)) {
       const targetCam = enabledCameras().find((c) => c.id === evt.cameraId);
       if (targetCam) {
         const holdSec = Math.max(5, Math.min(300, Number(state.slideshow.detectHoldSec) || 20));
+        // Switch ONLY this detecting camera to HD; co-viewed non-detecting cameras stay in SD!
+        boostedToHd = boostCameraHdForDetection(targetCam.id, holdSec);
         state.rotationHoldUntil = Date.now() + holdSec * 1000;
         if (state.rotationPlaying) state.rotationPausedByDetection = true;
         if (state.slideshow.allLiveOnDetect !== false) {
@@ -1483,7 +1526,7 @@
     if (evt.cameraId && evt.bbox) {
       state.overlayByCamera[evt.cameraId] = evt;
     }
-    if (state.view === 'live' && !switchedCamera && evt.cameraId && evt.bbox && (state.selectedCameraId === evt.cameraId || state.layout !== 'focus')) {
+    if (state.view === 'live' && !switchedCamera && (boostedToHd || (evt.cameraId && evt.bbox && (state.selectedCameraId === evt.cameraId || state.layout !== 'focus')))) {
       renderHeader();
       renderLiveGrid();
     }
