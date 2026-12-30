@@ -1,0 +1,17 @@
+# Core lightweight HTTP & image dependencies (always installed)
+fastapi>=0.115.0
+uvicorn>=0.32.0
+httpx>=0.27.0
+numpy>=1.26.0
+pillow>=10.4.0
+
+# Optional local AI recognition models — uncomment what your server supports
+# Object detection (person, dog, cat, car, truck)
+# ultralytics>=8.3.0
+# Face recognition (distinguishes kids/family individually via ArcFace embeddings)
+# insightface>=0.7.3
+# onnxruntime>=1.19.0
+# Visual Re-ID embeddings for individual pets & vehicles
+# open-clip-torch>=2.26.0
+# Optional license plate OCR
+# easyocr>=1.7.1

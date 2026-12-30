@@ -1,0 +1,42 @@
+=== Auntie's Eyes v7.0.0 for Windows (JA-D300 KP2P + GitHub Auto-Update) ===
+
+Welcome, Nephew & Niece!
+
+EASY START, STOP & AUTO-UPDATE:
+- First time:
+  1. Extract this zip into a folder (for example, Desktop\AuntiesEyes).
+  2. Double-click:  INSTALL-AND-START.bat
+     * Auto-installs Node.js LTS, go2rtc.exe, and ffmpeg if missing.
+     * Creates Desktop & Start Menu shortcuts:
+         - Start Auntie's Eyes
+         - Stop Auntie's Eyes
+         - Update Auntie's Eyes
+     * Opens http://localhost:3000 in your browser.
+- Auto-Update on Launch:
+  * Every time you click "Start Auntie's Eyes", it checks GitHub
+    (quinineclint-ui/aunties-eyes) for a newer release (and also checks
+    Downloads/Desktop for newer zips). If found, it updates automatically
+    while keeping your data\, password, camera names & map calibration safe!
+- Stopping anytime:
+  * Click the red Power button inside Auntie's Eyes (top right), OR
+  * Click the "Stop Auntie's Eyes" shortcut on your Desktop / Start Menu.
+
+NEW IN v7.0.0:
+- Live Captions ("CC Mic") & Separate Transcript Archive ("Transcripts"):
+  tagged by camera & speaker, saved daily in data\transcripts\YYYY-MM-DD\.
+- Recordings ("● REC" button & "Recordings" modal): choose any external folder
+  (e.g. D:\AuntiesEyes-Recordings) separate from camera/Hub storage, with
+  orderly filenames, .json description sidecars, and a GB storage cap.
+- Screen Burn-In Shield ("Shield"): micro pixel-shift (1-3px), idle chrome
+  dimming, and subtle ambient panel wash — no bouncing DVD logo!
+- Living Ambient Overhead Map: drop wind-swaying tree canopies (+ Tree),
+  seasonal/time-aware bird flocks, and real-time nearby ADS-B aircraft
+  (adsb.lol / OpenSky using your rough Lat/Lon — never fakes planes!).
+- Compass Rose + Live Sun, Shadow Ray & Accurate SVG Moon Phase Disc.
+- Real Python check in INSTALL-AI-WORKER.bat (ignores Windows Store stub).
+
+SECURITY NOTE:
+- Keep Auntie's Eyes on your home network (LAN/VPN) only. Do NOT port-forward
+  ports 3000, 1984, 8554, 10000, 8000, or 80 to the public internet.
+- High-risk commands (disarm / stop alarms / lights off) stay blocked from
+  outdoor camera microphones.

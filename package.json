@@ -1,0 +1,14 @@
+{
+  "name": "eseeview",
+  "version": "1.0.0",
+  "description": "Self-hosted local security camera viewer tailored for EseeCloud / dvr163 NVR systems with go2rtc",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

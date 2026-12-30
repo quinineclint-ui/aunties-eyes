@@ -1,0 +1,56 @@
+services:
+  go2rtc:
+    image: alexxit/go2rtc:latest
+    container_name: eseeview-go2rtc
+    restart: unless-stopped
+    # Host networking gives WebRTC the cleanest LAN connectivity to phones and PCs.
+    # On macOS/Windows Docker Desktop, remove network_mode and uncomment the ports block below.
+    network_mode: host
+    volumes:
+      - ./data/go2rtc.yaml:/config/go2rtc.yaml
+    command: ["go2rtc", "-config", "/config/go2rtc.yaml"]
+    # ports:
+    #   - "1984:1984"
+    #   - "8554:8554"
+    #   - "8555:8555/tcp"
+    #   - "8555:8555/udp"
+
+  eseeview:
+    build: .
+    container_name: eseeview
+    restart: unless-stopped
+    depends_on:
+      - go2rtc
+    network_mode: host
+    environment:
+      - PORT=3000
+      - GO2RTC_URL=http://127.0.0.1:1984
+      - AI_WORKER_URL=http://127.0.0.1:8000
+      - DATA_DIR=/app/data
+      - GO2RTC_CONFIG_PATH=/app/data/go2rtc.yaml
+    volumes:
+      - ./data:/app/data
+    # On macOS/Windows Docker Desktop, remove network_mode, set GO2RTC_URL=http://go2rtc:1984
+    # and AI_WORKER_URL=http://ai-worker:8000, and uncomment:
+    # ports:
+    #   - "3000:3000"
+
+  # Optional local AI recognition sidecar (YOLO + face ID + pet/vehicle Re-ID + optional LPR)
+  # Start with: docker compose --profile ai up -d --build
+  ai-worker:
+    profiles: ["ai"]
+    build: ./ai-worker
+    container_name: eseeview-ai-worker
+    restart: unless-stopped
+    depends_on:
+      - go2rtc
+      - eseeview
+    network_mode: host
+    environment:
+      - ESEEVIEW_URL=http://127.0.0.1:3000
+      - GO2RTC_URL=http://127.0.0.1:1984
+      - DATA_DIR=/data
+      - POLL_INTERVAL_SEC=1.5
+      - MOTION_THRESHOLD=0.025
+    volumes:
+      - ./data:/data

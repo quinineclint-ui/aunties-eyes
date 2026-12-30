@@ -1,0 +1,30 @@
+services:
+  go2rtc:
+    image: alexxit/go2rtc:latest
+    container_name: eseeview-go2rtc
+    restart: unless-stopped
+    volumes:
+      - ./data/go2rtc.yaml:/config/go2rtc.yaml
+    command: ["go2rtc", "-config", "/config/go2rtc.yaml"]
+    ports:
+      - "1984:1984"
+      - "8554:8554"
+      - "8555:8555/tcp"
+      - "8555:8555/udp"
+
+  eseeview:
+    build: .
+    container_name: eseeview
+    restart: unless-stopped
+    depends_on:
+      - go2rtc
+    environment:
+      - PORT=3000
+      - GO2RTC_URL=http://go2rtc:1984
+      - AI_WORKER_URL=http://ai-worker:8000
+      - DATA_DIR=/app/data
+      - GO2RTC_CONFIG_PATH=/app/data/go2rtc.yaml
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "3000:3000"

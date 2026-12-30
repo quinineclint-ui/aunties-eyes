@@ -1,0 +1,169 @@
+/* Auntie's Eyes v7 — Live Captions, Recordings, Anti-Burn-In Protection & Living Ambient Map */
+
+/* Slim Live Caption Strip */
+.v7-caption-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  background: rgba(8, 12, 20, 0.94);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.78rem;
+  min-height: 29px;
+}
+.v7-cc-tag {
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+.v7-cc-text {
+  flex: 1;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v7-cc-text em { color: #64748b; font-style: normal; }
+.v7-cc-cam {
+  color: #7dd3fc;
+  font-weight: 700;
+  margin-right: 4px;
+}
+.v7-cc-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.v7-cc-btn:hover { border-color: #38bdf8; }
+.v7-cc-btn.active {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+/* Per-camera REC button inside slim top bar */
+.cam-v7-rec {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.2;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.cam-v7-rec:hover { border-color: #ef4444; }
+.cam-v7-rec.recording {
+  background: rgba(239, 68, 68, 0.3);
+  border-color: #ef4444;
+  color: #fecaca;
+  animation: v7RecPulse 1s ease-in-out infinite;
+}
+@keyframes v7RecPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* Anti-Burn-In Protection (micro pixel-shift + gentle idle dim + panel wash) */
+.topbar, #auntie-command-bar, .v7-caption-strip, .hint-bar, #map-canvas-wrap {
+  transition: transform 2.2s ease-in-out, opacity 1.1s ease;
+}
+body.v7-idle-dim .topbar,
+body.v7-idle-dim #auntie-command-bar,
+body.v7-idle-dim .v7-caption-strip,
+body.v7-idle-dim .hint-bar {
+  opacity: 0.48;
+}
+body.v7-idle-dim .map-toolbar,
+body.v7-idle-dim .map-env-bar {
+  opacity: 0.55;
+}
+.v7-panel-wash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9990;
+  opacity: 0;
+  background: linear-gradient(125deg, rgba(15, 23, 42, 0), rgba(56, 189, 248, 0.045), rgba(15, 23, 42, 0));
+  background-size: 260% 260%;
+  transition: opacity 1.5s ease;
+}
+body.v7-idle-dim.v7-wash-on .v7-panel-wash {
+  opacity: 1;
+  animation: v7WashSweep 26s ease-in-out infinite;
+}
+@keyframes v7WashSweep {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* Ambient Map Overlay (swaying trees, seasonal birds, real ADS-B aircraft) */
+.map-ambient-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+.map-ambient-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: rgba(11, 17, 27, 0.9);
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 0.71rem;
+  color: #cbd5e1;
+}
+.amb-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  white-space: nowrap;
+}
+.amb-pill.ok {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+.amb-pill.warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fde68a;
+}
+
+/* Recordings & Transcripts modal tweaks */
+.v7-rec-video {
+  width: 100%;
+  max-height: 220px;
+  border-radius: 8px;
+  background: #020617;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.v7-cap-row {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 0.79rem;
+}
+.v7-cap-meta {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  margin-bottom: 2px;
+}

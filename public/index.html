@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Self-hosted local security camera viewer for EseeCloud / dvr163 NVR systems with local identity tagging and behavior schedules." />
+  <meta name="theme-color" content="#0b0d11" />
+  <title>Auntie's Eyes — Property Camera Viewer</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles-v2.css?v=5" />
+  <link rel="stylesheet" href="/styles-v3.css?v=5" />
+  <link rel="stylesheet" href="/styles-v4.css?v=7" />
+  <link rel="stylesheet" href="/styles-v5.css?v=1" />
+  <link rel="stylesheet" href="/styles-v6.css?v=2" />
+  <link rel="stylesheet" href="/styles-v7.css?v=1" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <button class="brand" id="btn-brand-home" type="button" title="Return to Live View">
+          <img src="/icon.svg" alt="" class="brand-icon" />
+          <div class="brand-text">
+            <h1 class="brand-title">Auntie's Eyes</h1>
+            <span class="brand-sub" id="site-name-label">My Property</span>
+          </div>
+        </button>
+
+        <nav class="main-nav" aria-label="Primary navigation">
+          <button class="nav-tab active" data-view="live" id="tab-live" type="button">Live</button>
+          <button class="nav-tab" data-view="identities" id="tab-identities" type="button">
+            Identities <span class="nav-count" id="identities-count">0</span>
+          </button>
+          <button class="nav-tab" data-view="schedules" id="tab-schedules" type="button">
+            Schedules <span class="nav-count" id="schedules-active-count">0</span>
+          </button>
+          <button class="nav-tab" data-view="snapshots" id="tab-snapshots" type="button">
+            Snapshots <span class="nav-count" id="snapshot-count">0</span>
+          </button>
+          <button class="nav-tab" data-view="activity" id="tab-activity" type="button">Activity</button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <div class="layout-switcher" id="layout-switcher" role="group" aria-label="Camera grid layout">
+          <button class="layout-btn active" data-layout="focus" id="layout-focus" type="button" title="Focus view (1 large + thumbnails)">Focus</button>
+          <button class="layout-btn" data-layout="2x2" id="layout-2x2" type="button" title="Quad grid (2×2)">2×2</button>
+          <button class="layout-btn" data-layout="3x3" id="layout-3x3" type="button" title="9-cam grid (3×3)">3×3</button>
+          <button class="layout-btn" data-layout="1x1" id="layout-1x1" type="button" title="Single camera (1×1)">1×1</button>
+        </div>
+
+        <button class="icon-pill" id="btn-butler" type="button" title="Butler / Doorman AI, Property Docs & Porch Kiosk">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          <span class="pill-label">Butler</span>
+        </button>
+
+        <button class="icon-pill" id="btn-v6-visits" type="button" title="Deliveries & Guests arrival/departure schedule">
+          <span class="pill-label">Visits</span>
+        </button>
+
+        <button class="icon-pill" id="btn-v6-voices" type="button" title="Voice presets (Auntie Midwestern persona) & prerecorded clips">
+          <span class="pill-label">Voices</span>
+        </button>
+
+        <button class="icon-pill" id="btn-v6-vehicles" type="button" title="Vehicle OCR, Speed & Factory-vs-Observed Trait Inspector">
+          <span class="pill-label">Vehicles</span>
+        </button>
+
+        <button class="icon-pill v6-pill-owner" id="btn-v6-owners" type="button" title="Authorized Owners (Nephew & Niece), Biometrics, Zones & Audit Log">
+          <span class="pill-label">Owners</span>
+        </button>
+
+        <button class="icon-pill" id="btn-lights" type="button" title="Lights (incl. RF bridge) & Speaker Alerts">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>
+          <span class="pill-label" id="lights-btn-label">Lights</span>
+        </button>
+
+        <button class="v5-pill" id="btn-live-ai" type="button" title="Toggle in-browser COCO-SSD live object tracking onto the Property Map">
+          <span class="v5-dot"></span>
+          <span>Live AI</span>
+        </button>
+
+        <button class="v5-pill" id="btn-sls-mode" type="button" title="Toggle experimental 2D SLS / Gait stick-figure mode & phosphor-green skin">
+          <span class="v5-dot"></span>
+          <span>SLS Mode</span>
+        </button>
+
+        <button class="v5-pill" id="btn-talkbox" type="button" title="Open Camera Talkbox (VOP2P Push-to-Talk & Spirit-Box sweep)">
+          <span class="v5-dot"></span>
+          <span>Talkbox</span>
+        </button>
+
+        <button class="emergency-pill" id="btn-emergency" type="button" title="Emergency All-Live Mode (E) — wakes all 4 cameras + live property map">
+          <span class="emg-dot"></span>
+          <span id="emergency-btn-label">Emergency Live</span>
+        </button>
+
+        <button class="mode-switch" id="btn-mode-toggle" type="button" title="Switch between Demo Mode and Live EseeCloud NVR">
+          <span class="status-dot" id="mode-dot"></span>
+          <span id="mode-label">Demo</span>
+        </button>
+
+        <button class="btn-secondary" id="btn-nvr-setup" type="button">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="setup-label">Setup</span>
+        </button>
+
+        <button class="stop-power-btn" id="btn-stop-server" type="button" title="Stop Auntie's Eyes & go2rtc on this PC" aria-label="Stop Auntie's Eyes">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Auntie Unified Voice + Text Command Bar -->
+    <div class="auntie-bar" id="auntie-command-bar" role="region" aria-label="Auntie Voice and Text Command Bar">
+      <span class="auntie-badge">Auntie Bar</span>
+      <input type="text" class="auntie-input" id="auntie-cmd-input" placeholder='Try: "search FedEx", "expect UPS at 3pm", "lights on back gate", "emergency", or "weather night"' />
+      <button type="button" class="btn-secondary auntie-mic-btn" id="auntie-cmd-mic" style="padding:5px 10px;font-size:.8rem" title="Speak a command to Auntie">🎤 Mic</button>
+      <button type="button" class="btn-primary" id="auntie-cmd-run" style="padding:5px 12px;font-size:.8rem">Run</button>
+      <label class="check-item" style="font-size:.74rem;color:#94a3b8;white-space:nowrap"><input type="checkbox" id="auntie-speak-toggle" /> Speak reply</label>
+      <div class="auntie-reply" id="auntie-cmd-reply" hidden></div>
+    </div>
+
+    <!-- v7 Live Caption Strip + Transcripts, Recordings & Screen Shield -->
+    <div class="v7-caption-strip" id="v7-caption-strip" role="region" aria-label="Live Captions">
+      <span class="v7-cc-tag">CC</span>
+      <div class="v7-cc-text" id="v7-cc-text"><em>No live captions yet — click CC Mic or use Butler to caption &amp; archive by camera.</em></div>
+      <button type="button" class="v7-cc-btn" id="btn-v7-cc-mic" title="Toggle live browser captions tagged to the active camera">CC Mic</button>
+      <button type="button" class="v7-cc-btn" id="btn-v7-transcripts" title="View & export saved daily per-camera transcripts">Transcripts</button>
+      <button type="button" class="v7-cc-btn" id="btn-v7-recordings" title="Manage external save folder & saved recordings">Recordings</button>
+      <button type="button" class="v7-cc-btn" id="btn-v7-burnin" title="Anti-burn-in protection (pixel shift, auto-dim, panel wash)">Shield</button>
+    </div>
+
+    <div class="sls-mode-banner" role="status">
+      <span>● SLS / GAIT 2D VISUAL MODE</span>
+      <span style="opacity:.75">Experimental stick-figure overlay (no IR depth sensor; never triggers real security alarms)</span>
+    </div>
+
+    <!-- Live Alarm Banner (triggered by Behavior Schedules) -->
+    <div class="alarm-banner" id="alarm-banner" hidden role="alert">
+      <div class="alarm-content">
+        <span class="alarm-badge" id="alarm-badge">FULL ALARM</span>
+        <strong id="alarm-title">Unknown person detected</strong>
+        <span id="alarm-detail">Front Driveway · Night full alarm</span>
+      </div>
+      <div class="alarm-actions">
+        <button class="btn-secondary" id="btn-alarm-view" type="button">View camera</button>
+        <button class="btn-secondary" id="btn-alarm-tag" type="button">Tag</button>
+        <button class="btn-danger" id="btn-alarm-stop-all" type="button" title="Silence speaker klaxon and restore lights">Stop All</button>
+        <button class="icon-btn" id="btn-alarm-dismiss" type="button" aria-label="Dismiss alarm">✕</button>
+      </div>
+    </div>
+
+    <!-- Emergency All-Live Banner -->
+    <div class="emergency-banner" id="emergency-banner" hidden role="alert">
+      <div class="alarm-content">
+        <span class="emergency-badge">EMERGENCY ALL-LIVE</span>
+        <strong>All 4 cameras awake &amp; streaming live with Property Map</strong>
+        <span class="emg-note">Using SD (800×448) for reliable 4-way HomeBase bandwidth · higher solar battery draw</span>
+      </div>
+      <div class="alarm-actions">
+        <button class="btn-secondary" id="btn-emg-stop-alarms" type="button" title="Silence speaker klaxons and restore lights">Stop Alarms</button>
+        <button class="btn-danger" id="btn-emg-exit" type="button">Exit Emergency</button>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- LIVE VIEW -->
+      <section class="view-section active" id="view-live" aria-label="Live camera feeds">
+        <div class="live-status-bar" id="live-status-bar">
+          <div class="status-group">
+            <span class="status-meta" id="camera-summary">4 cameras</span>
+            <span class="status-sep">·</span>
+            <span class="status-meta mono" id="system-clock">--:--:--</span>
+            <span class="status-sep">·</span>
+            <div class="slideshow-controls" id="slideshow-controls">
+              <button class="mini-ctrl" id="btn-slide-prev" type="button" title="Previous camera (←)">◀</button>
+              <button class="mini-ctrl play-btn" id="btn-patrol" type="button" title="Play / pause timed slideshow">
+                <span id="patrol-icon">▶</span>
+                <span id="patrol-btn-label">Rotate</span>
+              </button>
+              <button class="mini-ctrl" id="btn-slide-next" type="button" title="Next camera (→)">▶</button>
+              <button class="mini-ctrl" id="btn-rotation-settings" type="button" title="Configure rotation speed & frequency per camera">⚙</button>
+              <span class="status-meta mono" id="patrol-countdown" hidden>12s</span>
+            </div>
+            <span class="status-sep">·</span>
+            <select class="solar-select" id="solar-mode-select" title="Adjust camera battery usage while viewing">
+              <option value="eco">Solar Eco (active live)</option>
+              <option value="balanced">Balanced (5m peek)</option>
+              <option value="all_live">All Live (wired)</option>
+            </select>
+          </div>
+
+          <div class="status-actions">
+            <button class="text-btn map-toggle-btn active" id="btn-toggle-map" type="button" title="Show / hide live Overhead Property Map">Map</button>
+            <button class="text-btn" id="btn-toggle-inspector" type="button" title="Show / hide camera controls sidebar">Controls</button>
+            <button class="text-btn tag-mode-btn" id="btn-tag-region" type="button" title="Drag a box on the camera feed to tag a person, pet, or vehicle">Tag region</button>
+            <div class="dropdown-wrap">
+              <button class="text-btn" id="btn-sim-menu" type="button" title="Simulate a detection to test tagging & schedules">Test event ▾</button>
+              <div class="dropdown-menu" id="sim-menu" hidden>
+                <button type="button" data-sim="kid_driveway">Kid (Alex) · Driveway</button>
+                <button type="button" data-sim="dog_backyard">Dog (Buddy) · Backyard</button>
+                <button type="button" data-sim="suv_driveway">Family SUV · Driveway</button>
+                <button type="button" data-sim="unknown_porch">Unknown person · Porch</button>
+                <button type="button" data-sim="unknown_vehicle">Unknown car · Driveway</button>
+              </div>
+            </div>
+            <button class="text-btn" id="btn-global-snapshot" type="button">Snapshot all</button>
+            <button class="text-btn" id="btn-add-camera" type="button">+ Camera</button>
+            <button class="text-btn" id="btn-toggle-fullscreen" type="button" title="Toggle fullscreen (F)">Fullscreen</button>
+          </div>
+        </div>
+
+        <div class="live-body map-side-by-side inspector-collapsed" id="live-body">
+          <div class="camera-stage" id="camera-stage">
+            <div class="stage-split" id="stage-split">
+              <div class="camera-grid layout-focus" id="camera-grid"></div>
+
+              <!-- Side-by-Side Live Overhead Property Map -->
+              <section class="map-panel" id="map-panel" aria-label="Live overhead property map">
+                <div class="map-head">
+                  <div class="map-title-group">
+                    <span class="map-live-dot" id="map-live-dot"></span>
+                    <strong class="map-title">Property Map</strong>
+                    <span class="map-active-pill" id="map-active-cam-pill">CH1 · Active LoS</span>
+                    <span class="map-obj-count" id="map-obj-count">0 objects</span>
+                  </div>
+                  <div class="map-toolbar">
+                    <button class="map-tool-btn" id="btn-map-refresh" type="button" title="Refresh Property Map, objects & weather">↻ Refresh</button>
+                    <button class="map-tool-btn" id="btn-map-edit-cams" type="button" title="Drag cameras and aim handles onto their physical positions">Edit Cams</button>
+                    <button class="map-tool-btn" id="btn-map-calibrate" type="button" title="4-point perspective calibration for accurate ground positions">Calibrate</button>
+                    <button class="map-tool-btn" id="btn-map-test-obj" type="button" title="Drop a simulated person/pet/vehicle onto the active camera">Test Obj</button>
+                    <button class="map-tool-btn" id="btn-map-upload" type="button" title="Upload satellite/aerial screenshot or property survey">Upload</button>
+                    <button class="map-tool-btn" id="btn-map-clear" type="button" title="Clear map object icons & trails">Clear</button>
+                    <input type="file" id="map-bg-file" accept="image/png,image/jpeg,image/webp" hidden />
+                  </div>
+                </div>
+                <div class="map-canvas-wrap" id="map-canvas-wrap">
+                  <img class="map-bg-img" id="map-bg-img" alt="Property overhead map" hidden />
+                  <svg class="map-svg" id="map-svg" viewBox="0 0 1000 750" preserveAspectRatio="xMidYMid meet"></svg>
+                  <div class="map-cam-editor" id="map-cam-editor" hidden>
+                    <span id="map-cam-editor-name">CH1</span>
+                    <label>FOV <input type="range" id="map-cam-fov" min="25" max="150" value="78" /></label>
+                    <label>Range <input type="range" id="map-cam-range" min="12" max="75" value="34" /></label>
+                    <button class="map-tool-btn" id="btn-map-reset-bg" type="button" title="Revert to grid blueprint">Grid</button>
+                    <button class="map-tool-btn active" id="btn-map-edit-done" type="button">Done</button>
+                  </div>
+                  <div class="map-legend">
+                    <span><i class="leg-dot los-active"></i>Active LoS</span>
+                    <span><i class="leg-dot los-emg"></i>All-Live</span>
+                    <span><i class="leg-dot obj-person"></i>Person</span>
+                    <span><i class="leg-dot obj-pet"></i>Pet</span>
+                    <span><i class="leg-dot obj-vehicle"></i>Vehicle</span>
+                  </div>
+                  <div class="map-info-packet" id="map-info-packet" hidden></div>
+                </div>
+                <div class="map-env-bar" id="map-env-bar">
+                  <select id="map-weather-filter" title="Weather / Sun / Shade / Night filter" style="background:#0f172a;color:#e2e8f0;border:1px solid rgba(148,163,184,.3);border-radius:6px;padding:2px 6px;font-size:.72rem">
+                    <option value="auto">Filter: Auto</option>
+                    <option value="sun">Sun</option>
+                    <option value="shade">Shade</option>
+                    <option value="night">Night</option>
+                    <option value="rain">Rain</option>
+                    <option value="snow">Snow</option>
+                    <option value="fog">Fog</option>
+                    <option value="off">Off</option>
+                  </select>
+                  <input id="map-lat-in" type="text" placeholder="Lat" title="Rough latitude (optional, for live Open-Meteo weather & sun angle)" style="width:58px;background:#0f172a;color:#e2e8f0;border:1px solid rgba(148,163,184,.28);border-radius:6px;padding:2px 5px;font-size:.72rem" />
+                  <input id="map-lon-in" type="text" placeholder="Lon" title="Rough longitude (optional)" style="width:58px;background:#0f172a;color:#e2e8f0;border:1px solid rgba(148,163,184,.28);border-radius:6px;padding:2px 5px;font-size:.72rem" />
+                  <button type="button" class="map-tool-btn" id="btn-map-save-loc" style="padding:2px 7px">Set Loc</button>
+                  <label class="check-item" style="font-size:.72rem;color:#cbd5e1;white-space:nowrap"><input type="checkbox" id="map-pin-alerts" checked /> Pin alerts</label>
+                  <span class="map-env-pill" id="map-env-summary">Set rough Lat/Lon for live weather</span>
+                </div>
+              </section>
+            </div>
+            <div class="focus-strip" id="focus-strip"></div>
+          </div>
+
+          <!-- Single-camera Inspector Drawer -->
+          <aside class="inspector-panel" id="inspector-panel">
+            <div class="inspector-head">
+              <div style="min-width:0;flex:1">
+                <div style="display:flex;align-items:center;gap:6px">
+                  <h2 class="inspector-title" id="insp-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Front Driveway</h2>
+                  <button class="icon-btn" id="btn-inline-rename" type="button" title="Rename this camera" style="width:22px;height:22px;flex-shrink:0" aria-label="Rename camera">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                </div>
+                <p class="inspector-sub" id="insp-location">Exterior · North</p>
+              </div>
+              <button class="icon-btn" id="btn-close-inspector" type="button" title="Switch to 2×2 grid (G)" aria-label="Switch to grid view">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              </button>
+            </div>
+
+            <div class="inspector-block">
+              <div class="block-label">Stream Controls</div>
+              <div class="control-row">
+                <button class="seg-btn active" id="insp-quality-main" type="button">HD Main</button>
+                <button class="seg-btn" id="insp-quality-sub" type="button">SD Sub</button>
+              </div>
+              <div class="action-grid">
+                <button class="btn-tile" id="insp-snapshot" type="button">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  Snapshot
+                </button>
+                <button class="btn-tile" id="insp-night" type="button">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  IR Filter
+                </button>
+                <button class="btn-tile" id="insp-zoom-in" type="button">Zoom +</button>
+                <button class="btn-tile" id="insp-zoom-reset" type="button">Reset 1×</button>
+              </div>
+            </div>
+
+            <div class="inspector-block" id="insp-ptz-block">
+              <div class="block-label">PTZ Control <span class="label-hint" id="ptz-feedback"></span></div>
+              <div class="ptz-pad">
+                <span></span>
+                <button class="ptz-btn" data-ptz="up" type="button" aria-label="Pan up">▲</button>
+                <span></span>
+                <button class="ptz-btn" data-ptz="left" type="button" aria-label="Pan left">◀</button>
+                <button class="ptz-btn ptz-center" data-ptz="stop" type="button" aria-label="Stop">■</button>
+                <button class="ptz-btn" data-ptz="right" type="button" aria-label="Pan right">▶</button>
+                <span></span>
+                <button class="ptz-btn" data-ptz="down" type="button" aria-label="Pan down">▼</button>
+                <span></span>
+              </div>
+              <div class="control-row">
+                <button class="seg-btn" data-ptz="zoom_out" type="button">Optical −</button>
+                <button class="seg-btn" data-ptz="zoom_in" type="button">Optical +</button>
+              </div>
+              <div class="preset-row">
+                <button class="preset-btn" data-ptz="preset_1" type="button">P1</button>
+                <button class="preset-btn" data-ptz="preset_2" type="button">P2</button>
+                <button class="preset-btn" data-ptz="preset_3" type="button">P3</button>
+                <button class="preset-btn" data-ptz="preset_4" type="button">P4</button>
+              </div>
+            </div>
+
+            <div class="inspector-block">
+              <div class="block-label">Diagnostics</div>
+              <dl class="diag-list">
+                <div><dt>Protocol</dt><dd class="mono" id="insp-protocol">RTSP</dd></div>
+                <div><dt>Channel</dt><dd class="mono" id="insp-channel">CH 1</dd></div>
+                <div><dt>Resolution</dt><dd class="mono" id="insp-res">2560x1440</dd></div>
+                <div><dt>Codec / FPS</dt><dd class="mono" id="insp-codec">H.264 · 20 fps</dd></div>
+                <div><dt>Rotation</dt><dd class="mono" id="insp-rotation">14s · 1×/cycle</dd></div>
+                <div><dt>Zoom</dt><dd class="mono" id="insp-zoom-val">1.0×</dd></div>
+              </dl>
+              <div class="url-preview">
+                <span class="url-label">Stream URI</span>
+                <code id="insp-url">—</code>
+              </div>
+              <button class="btn-secondary full-w" id="insp-edit-cam" type="button">Edit camera settings</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- IDENTITIES VIEW -->
+      <section class="view-section" id="view-identities" aria-label="Known people, pets, and vehicles">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Identities</h2>
+            <p class="section-sub">Preload reference photos for your kids, pets, and vehicles — all stored locally under <code>data/identities/</code>.</p>
+          </div>
+          <div class="section-actions">
+            <div class="filter-bar" id="identity-filters">
+              <button class="filter-pill active" data-cat="all" type="button">All</button>
+              <button class="filter-pill" data-cat="person" type="button">People</button>
+              <button class="filter-pill" data-cat="pet" type="button">Pets</button>
+              <button class="filter-pill" data-cat="vehicle" type="button">Vehicles</button>
+            </div>
+            <button class="btn-primary" id="btn-add-identity" type="button">+ Add identity</button>
+          </div>
+        </div>
+        <div class="identities-grid" id="identities-grid"></div>
+      </section>
+
+      <!-- BEHAVIOR SCHEDULES VIEW -->
+      <section class="view-section" id="view-schedules" aria-label="Behavior schedules and alarm rules">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Behavior Schedules</h2>
+            <p class="section-sub">Control when detections trigger full alarms, quiet logs, or are suppressed by person, pet, or vehicle.</p>
+          </div>
+          <div class="preset-picker-bar">
+            <select id="sch-preset-quick" aria-label="Schedule needs template">
+              <option value="">Choose a schedule need…</option>
+              <option value="dogs_day">Dogs allowed outside (suppress daytime)</option>
+              <option value="kids_home">Kids coming home (quiet + porch light)</option>
+              <option value="my_vehicles">My vehicles arriving (quiet + welcome)</option>
+              <option value="night_full">Night full alarm (strobe + klaxon)</option>
+              <option value="unknown_night">Unknown person at night (strict alarm)</option>
+              <option value="delivery_watch">Delivery / package watch (notify only)</option>
+              <option value="away_mode">Away / Vacation mode (24/7 full alarm)</option>
+              <option value="quiet_sleep">Quiet sleep hours (ignore pets, alarm strangers)</option>
+              <option value="custom">Custom rule…</option>
+            </select>
+            <button class="btn-primary" id="btn-add-schedule" type="button">+ New rule</button>
+          </div>
+        </div>
+
+        <div class="schedules-scroll">
+          <!-- Rule Simulator -->
+          <div class="simulator-bar">
+            <div class="sim-label">Test Rule</div>
+            <select id="sim-rule-cam" aria-label="Test camera"></select>
+            <select id="sim-rule-subject" aria-label="Test subject"></select>
+            <select id="sim-rule-day" aria-label="Test day">
+              <option value="0">Sunday</option>
+              <option value="1">Monday</option>
+              <option value="2">Tuesday</option>
+              <option value="3">Wednesday</option>
+              <option value="4">Thursday</option>
+              <option value="5">Friday</option>
+              <option value="6">Saturday</option>
+            </select>
+            <input type="time" id="sim-rule-time" value="23:15" aria-label="Test time" />
+            <button class="btn-secondary" id="btn-run-rule-sim" type="button">Evaluate</button>
+            <div class="sim-output" id="sim-rule-output">Pick a scenario to see which rule wins.</div>
+          </div>
+
+          <div class="schedules-list" id="schedules-list"></div>
+        </div>
+      </section>
+
+      <!-- SNAPSHOTS VIEW -->
+      <section class="view-section" id="view-snapshots" aria-label="Captured snapshots">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Snapshots</h2>
+            <p class="section-sub">Saved locally to <code>data/snapshots/</code></p>
+          </div>
+          <div class="filter-bar" id="snapshot-filters"></div>
+        </div>
+        <div class="snapshots-grid" id="snapshots-grid"></div>
+        <div class="empty-state" id="snapshots-empty" hidden>
+          <p>No snapshots captured yet.</p>
+          <span>Use the camera button on any feed or click <strong>Snapshot all</strong> in Live View.</span>
+        </div>
+      </section>
+
+      <!-- ACTIVITY VIEW -->
+      <section class="view-section" id="view-activity" aria-label="Activity log">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Activity Log</h2>
+            <p class="section-sub">Detections, applied schedule actions, snapshots, and NVR events</p>
+          </div>
+          <div class="section-actions">
+            <div class="filter-bar" id="activity-filters">
+              <button class="filter-pill active" data-type="all" type="button">All</button>
+              <button class="filter-pill" data-type="full_alarm" type="button">Full Alarm</button>
+              <button class="filter-pill" data-type="detection" type="button">Detections</button>
+              <button class="filter-pill" data-type="snapshot" type="button">Snapshots</button>
+              <button class="filter-pill" data-type="system" type="button">System</button>
+            </div>
+            <button class="text-btn danger" id="btn-clear-events" type="button">Clear</button>
+          </div>
+        </div>
+        <div class="activity-search-row">
+          <input type="text" id="activity-search-input" placeholder="Search events, people, plates, OCR (POLICE, FedEx), color, make/model, speed, or BOLO traits..." />
+          <button type="button" class="btn-secondary" id="activity-search-clear" style="padding:4px 10px;font-size:.76rem">Clear</button>
+        </div>
+        <div class="events-list" id="events-list"></div>
+      </section>
+    </main>
+
+    <!-- Footer Hint Bar -->
+    <footer class="hint-bar" id="hint-bar">
+      <span><kbd>1–9</kbd> Focus</span>
+      <span><kbd>Space</kbd> Play/Pause</span>
+      <span><kbd>←</kbd><kbd>→</kbd> Cycle</span>
+      <span><kbd>T</kbd> Tag region</span>
+      <span><kbd>S</kbd> Snapshot</span>
+      <span><kbd>G</kbd> Grid</span>
+      <span class="hint-right" id="footer-mode-note">Demo Mode — click Setup to connect your EseeCloud cameras</span>
+    </footer>
+  </div>
+
+  <!-- SLIDESHOW ROTATION MODAL -->
+  <div class="modal-backdrop" id="rotation-modal" hidden>
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="rot-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="rot-modal-title">Slideshow Rotation</h2>
+          <p>Choose which cameras rotate into the large Focus window, how long each stays, and how often.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="rotation-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span>Default Speed (seconds)</span>
+            <input type="number" id="rot-default-sec" min="3" max="180" value="12" />
+          </label>
+          <div class="checkbox-stack">
+            <label class="check-item"><input type="checkbox" id="rot-pause-interact" checked /> Auto-pause while zooming, PTZ, or tagging</label>
+            <label class="check-item"><input type="checkbox" id="rot-autostart" /> Start slideshow automatically on load</label>
+            <label class="check-item"><input type="checkbox" id="rot-auto-switch-detect" checked /> Auto-pause &amp; highlight camera on motion / person alert</label>
+            <label class="check-item"><input type="checkbox" id="rot-all-live-detect" checked /> Wake all 4 cameras live on detection (suspend Rotate &amp; Solar Saver)</label>
+          </div>
+          <label class="field">
+            <span>Switch Trigger</span>
+            <select id="rot-detect-trigger">
+              <option value="alerts">Alerts &amp; Full Alarms</option>
+              <option value="full_alarm">Full Alarms only</option>
+              <option value="all">Any detection (incl. quiet logs)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Hold After Last Alert (sec)</span>
+            <input type="number" id="rot-detect-hold-sec" min="5" max="300" value="20" />
+          </label>
+        </div>
+
+        <table class="rot-table">
+          <thead>
+            <tr>
+              <th>Include</th>
+              <th>Camera</th>
+              <th>Stay (sec)</th>
+              <th>Frequency</th>
+            </tr>
+          </thead>
+          <tbody id="rot-table-body"></tbody>
+        </table>
+
+        <div class="url-box">
+          <span class="url-label">Cycle Preview (next 8 switches)</span>
+          <code id="rot-cycle-preview">—</code>
+        </div>
+
+        <div class="modal-footer-inline">
+          <div class="spacer"></div>
+          <button class="btn-ghost" data-close-modal="rotation-modal" type="button">Cancel</button>
+          <button class="btn-primary" id="btn-save-rotation" type="button">Save &amp; apply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IDENTITY ADD/EDIT MODAL -->
+  <div class="modal-backdrop" id="identity-modal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="id-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="id-modal-title">Add Identity</h2>
+          <p>Upload clear reference photos so local AI can recognize this person, pet, or vehicle.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="identity-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="identity-form" class="form-grid">
+          <input type="hidden" id="ident-id" />
+          <label class="field">
+            <span>Name</span>
+            <input type="text" id="ident-name" required placeholder="e.g. Alex, Buddy, Red Truck" />
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="ident-category">
+              <option value="person">Person</option>
+              <option value="pet">Pet</option>
+              <option value="vehicle">Vehicle</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Role / Type</span>
+            <select id="ident-role"></select>
+          </label>
+          <label class="field">
+            <span>Default Alert Tier</span>
+            <select id="ident-tier">
+              <option value="trusted">Trusted (Family / Own)</option>
+              <option value="known">Known (Regular Visitor)</option>
+              <option value="alert">Alert / Watchlist</option>
+            </select>
+          </label>
+          <label class="field span-2" id="ident-plate-wrap" hidden>
+            <span>License Plate (optional, for exact vehicle matching)</span>
+            <input type="text" id="ident-plate" placeholder="e.g. ABC1234" style="text-transform:uppercase" />
+          </label>
+          <label class="field">
+            <span>Status Badge (Info Packet)</span>
+            <select id="ident-status-tag">
+              <option value="ok">All Clear</option>
+              <option value="watch">Watch / Caution</option>
+              <option value="medical">Medical / Sick</option>
+              <option value="danger">Danger / Do Not Trust</option>
+              <option value="restricted">Restricted / Trespass</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Short Headline</span>
+            <input type="text" id="ident-status-label" maxlength="60" placeholder="e.g. Dog is sick · meds at 6 PM" />
+          </label>
+          <label class="field span-2">
+            <span>Info Packet (up-to-date details shown on map)</span>
+            <textarea id="ident-info-packet" rows="3" maxlength="2000" placeholder="e.g. Recovering from vet visit — keep indoors. Or: Ex-contractor, not allowed past front gate."></textarea>
+          </label>
+          <label class="field span-2">
+            <span>Quick Notes</span>
+            <input type="text" id="ident-notes" placeholder="e.g. Blue backpack, golden fur, roof rack" />
+          </label>
+          <label class="field span-2">
+            <span>Reference Photos (add 1–5 clear angles)</span>
+            <input type="file" id="ident-photos-input" accept="image/*" multiple class="file-input" />
+          </label>
+          <div class="photo-thumbs span-2" id="ident-existing-photos"></div>
+          <div class="modal-footer-inline span-2">
+            <button class="btn-danger" id="btn-delete-identity" type="button">Delete</button>
+            <div class="spacer"></div>
+            <button class="btn-ghost" data-close-modal="identity-modal" type="button">Cancel</button>
+            <button class="btn-primary" type="submit">Save identity</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAG DETECTION / REGION MODAL -->
+  <div class="modal-backdrop" id="tag-modal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="tag-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="tag-modal-title">Tag Detection</h2>
+          <p>Assign this crop to a known person, pet, or vehicle to improve future recognition.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="tag-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="tag-preview-row">
+          <img id="tag-crop-preview" alt="Cropped region preview" />
+          <div class="tag-preview-meta">
+            <div id="tag-source-info">—</div>
+            <label class="check-item"><input type="checkbox" id="tag-add-photo" checked /> Save crop as a reference photo</label>
+          </div>
+        </div>
+        <form id="tag-form" class="form-grid">
+          <label class="field span-2">
+            <span>Assign to existing identity</span>
+            <select id="tag-existing-select"></select>
+          </label>
+          <div class="span-2 divider-or"><span>or create new</span></div>
+          <label class="field">
+            <span>New Name</span>
+            <input type="text" id="tag-new-name" placeholder="e.g. Neighbor's Dog" />
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="tag-new-category">
+              <option value="person">Person</option>
+              <option value="pet">Pet</option>
+              <option value="vehicle">Vehicle</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Role</span>
+            <select id="tag-new-role"></select>
+          </label>
+          <label class="field">
+            <span>License Plate (vehicles)</span>
+            <input type="text" id="tag-new-plate" placeholder="Optional" style="text-transform:uppercase" />
+          </label>
+          <div class="modal-footer-inline span-2">
+            <div class="spacer"></div>
+            <button class="btn-ghost" data-close-modal="tag-modal" type="button">Cancel</button>
+            <button class="btn-primary" type="submit">Save tag</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- BEHAVIOR SCHEDULE MODAL -->
+  <div class="modal-backdrop" id="schedule-modal" hidden>
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="sch-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="sch-modal-title">New Behavior Schedule</h2>
+          <p>Overnight ranges like <code>22:00</code> → <code>06:00</code> are supported automatically.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="schedule-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="schedule-form" class="form-grid">
+          <input type="hidden" id="sch-id" />
+          <label class="field span-2">
+            <span>Rule Name</span>
+            <input type="text" id="sch-name" required placeholder="e.g. Dogs allowed outside" />
+          </label>
+          <label class="field">
+            <span>Start Time</span>
+            <input type="time" id="sch-start" value="07:00" required />
+          </label>
+          <label class="field">
+            <span>End Time</span>
+            <input type="time" id="sch-end" value="21:30" required />
+          </label>
+          <div class="field span-2">
+            <span>Days Active</span>
+            <div class="day-pills" id="sch-days">
+              <button type="button" class="day-pill active" data-day="0">Sun</button>
+              <button type="button" class="day-pill active" data-day="1">Mon</button>
+              <button type="button" class="day-pill active" data-day="2">Tue</button>
+              <button type="button" class="day-pill active" data-day="3">Wed</button>
+              <button type="button" class="day-pill active" data-day="4">Thu</button>
+              <button type="button" class="day-pill active" data-day="5">Fri</button>
+              <button type="button" class="day-pill active" data-day="6">Sat</button>
+            </div>
+          </div>
+          <label class="field">
+            <span>When Detected (Target)</span>
+            <select id="sch-target"></select>
+          </label>
+          <label class="field">
+            <span>Action</span>
+            <select id="sch-action">
+              <option value="full_alarm">Full Alarm (banner + sound)</option>
+              <option value="notify">Notify (alert banner)</option>
+              <option value="quiet_log">Quiet Log (no alarm)</option>
+              <option value="suppress">Suppress (ignore / allowed)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Priority (higher wins overlaps)</span>
+            <input type="number" id="sch-priority" min="1" max="100" value="50" />
+          </label>
+          <label class="field">
+            <span>Lighting Alert Scene</span>
+            <select id="sch-light-scene"></select>
+          </label>
+          <label class="field">
+            <span>Speaker Audio Alert</span>
+            <select id="sch-audio-profile"></select>
+          </label>
+          <div class="checkbox-stack" style="justify-content:flex-end">
+            <label class="check-item"><input type="checkbox" id="sch-butler" /> Trigger Butler greeting</label>
+          </div>
+          <div class="checkbox-stack span-2" style="flex-direction:row;flex-wrap:wrap;gap:12px 18px">
+            <label class="check-item"><input type="checkbox" id="sch-enabled" checked /> Rule enabled</label>
+            <label class="check-item"><input type="checkbox" id="sch-sound" /> Play alarm chime</label>
+            <label class="check-item"><input type="checkbox" id="sch-snapshot" checked /> Save snapshot</label>
+            <label class="check-item"><input type="checkbox" id="sch-webhook" /> Send webhook alert</label>
+          </div>
+          <div class="field span-2">
+            <span>Cameras (leave all unchecked for All Cameras)</span>
+            <div class="cam-check-grid" id="sch-cameras"></div>
+          </div>
+          <label class="field span-2">
+            <span>Notes</span>
+            <input type="text" id="sch-notes" placeholder="Optional note about this schedule" />
+          </label>
+          <div class="modal-footer-inline span-2">
+            <button class="btn-danger" id="btn-delete-schedule" type="button">Delete</button>
+            <div class="spacer"></div>
+            <button class="btn-ghost" data-close-modal="schedule-modal" type="button">Cancel</button>
+            <button class="btn-primary" type="submit">Save rule</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- NVR SETUP / GO2RTC / ALERTS MODAL -->
+  <div class="modal-backdrop" id="nvr-modal" hidden>
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="nvr-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="nvr-modal-title">EseeCloud Setup &amp; Settings</h2>
+          <p>Connect your local EseeCloud / dvr163 recorder, alerts, and local AI worker.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="nvr-modal" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="modal-tab active" data-modal-tab="wizard" type="button">NVR Quick Setup</button>
+        <button class="modal-tab" data-modal-tab="alerts" type="button">Alerts &amp; AI</button>
+        <button class="modal-tab" data-modal-tab="yaml" type="button">go2rtc.yaml</button>
+        <button class="modal-tab" data-modal-tab="general" type="button">Preferences</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-pane active" data-pane="wizard">
+          <div class="protocol-picker" id="protocol-picker">
+            <label class="proto-card active">
+              <input type="radio" name="nvr-protocol" value="kp2p" checked />
+              <strong>KP2P (JA-D300)</strong>
+              <span>Port 10000 · Local WebSocket</span>
+            </label>
+            <label class="proto-card">
+              <input type="radio" name="nvr-protocol" value="rtsp" />
+              <strong>RTSP</strong>
+              <span>Port 554 · <code>ch0_0.264</code></span>
+            </label>
+            <label class="proto-card">
+              <input type="radio" name="nvr-protocol" value="bubble" />
+              <strong>Bubble (dvr163)</strong>
+              <span>Port 34567 · private NVR</span>
+            </label>
+            <label class="proto-card">
+              <input type="radio" name="nvr-protocol" value="eseecloud" />
+              <strong>EseeCloud HTTP</strong>
+              <span>Port 80 · <code>/livestream/12</code></span>
+            </label>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>NVR / HomeBase IP</span>
+              <input type="text" id="nvr-host" placeholder="192.168.1.100" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Stream Port</span>
+              <input type="number" id="nvr-port" value="10000" min="1" max="65535" />
+            </label>
+            <label class="field">
+              <span>HTTP / Snapshot Port</span>
+              <input type="number" id="nvr-http-port" value="80" min="1" max="65535" />
+            </label>
+            <label class="field">
+              <span>Channels</span>
+              <select id="nvr-channels">
+                <option value="1">1 camera</option>
+                <option value="2">2 cameras</option>
+                <option value="4" selected>4 channels</option>
+                <option value="8">8 channels</option>
+                <option value="16">16 channels</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Username</span>
+              <input type="text" id="nvr-username" value="admin" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Device Password</span>
+              <input type="password" id="nvr-password" placeholder="Saved locally in data/kp2p.pass" autocomplete="new-password" />
+            </label>
+            <label class="field span-2" id="kp2p-options-row">
+              <span>KP2P Video Mode (saved locally on your PC — never inside zip backups)</span>
+              <label class="check-item"><input type="checkbox" id="nvr-kp2p-h264" /> Transcode H.265 → H.264 compatibility mode (only enable if your browser shows a black video box)</label>
+            </label>
+          </div>
+          <div class="field" style="margin-top:8px">
+            <span>Camera Names (rename anytime here or with the pencil icon)</span>
+            <div class="form-grid" id="wizard-camera-names" style="gap:6px"></div>
+          </div>
+          <div class="url-box">
+            <div class="url-box-row">
+              <span>Ch 1 Main</span>
+              <code id="wizard-preview-main">http://127.0.0.1:3000/api/kp2p/stream/0/0</code>
+            </div>
+            <div class="url-box-row">
+              <span>Ch 1 Sub</span>
+              <code id="wizard-preview-sub">http://127.0.0.1:3000/api/kp2p/stream/0/1</code>
+            </div>
+          </div>
+          <div class="test-result" id="nvr-test-result" hidden></div>
+          <div class="modal-footer-inline">
+            <button class="btn-secondary" id="btn-detect-nvr" type="button" title="Scan EseeCloud ports (10000 KP2P, 554, 34567, 80, 8080, 8000)">Auto-Detect Ports</button>
+            <button class="btn-secondary" id="btn-test-nvr" type="button">Test connection</button>
+            <div class="spacer"></div>
+            <button class="btn-ghost" data-close-modal="nvr-modal" type="button">Cancel</button>
+            <button class="btn-primary" id="btn-apply-nvr" type="button">Apply &amp; switch to Live</button>
+          </div>
+        </div>
+
+        <div class="modal-pane" data-pane="alerts">
+          <div class="test-result" id="ai-worker-status-box">Checking local AI worker…</div>
+          <div class="form-grid">
+            <label class="field span-2">
+              <span>Optional Webhook URL (ntfy, Home Assistant, Telegram proxy, or JSON)</span>
+              <input type="url" id="pref-webhook-url" placeholder="e.g. https://ntfy.sh/my-property-alerts" />
+            </label>
+            <label class="field">
+              <span>Webhook Format</span>
+              <select id="pref-webhook-format">
+                <option value="json">JSON POST</option>
+                <option value="ntfy">ntfy (plain text + headers)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Local AI Worker URL</span>
+              <input type="url" id="pref-ai-url" placeholder="http://127.0.0.1:8000" />
+            </label>
+            <div class="span-2">
+              <label class="check-item"><input type="checkbox" id="pref-sound-enabled" checked /> Play in-app alarm chime on Full Alarm rules</label>
+            </div>
+          </div>
+          <p class="field-note">
+            Start the optional local recognition worker with <code>docker compose --profile ai up -d --build</code>. All face, pet, and vehicle matching runs privately on your machine.
+          </p>
+          <div class="modal-footer-inline">
+            <button class="btn-secondary" id="btn-test-webhook" type="button">Send test webhook</button>
+            <div class="spacer"></div>
+            <button class="btn-primary" id="btn-save-alerts" type="button">Save alert settings</button>
+          </div>
+        </div>
+
+        <div class="modal-pane" data-pane="yaml">
+          <div class="yaml-meta">
+            <span id="yaml-go2rtc-status">Checking go2rtc gateway…</span>
+            <div class="section-actions">
+              <button class="btn-secondary" id="btn-copy-yaml" type="button">Copy YAML</button>
+              <a class="btn-secondary" href="/api/go2rtc/config" download="go2rtc.yaml">Download</a>
+            </div>
+          </div>
+          <pre class="yaml-code" id="yaml-preview">Loading…</pre>
+        </div>
+
+        <div class="modal-pane" data-pane="general">
+          <div class="form-grid">
+            <label class="field span-2">
+              <span>Property Name</span>
+              <input type="text" id="pref-site-name" placeholder="My Property" />
+            </label>
+            <label class="field">
+              <span>Default Layout</span>
+              <select id="pref-default-layout">
+                <option value="focus">Focus (1 large + thumbnails)</option>
+                <option value="2x2">2×2 Quad</option>
+                <option value="3x3">3×3 Grid</option>
+                <option value="1x1">1×1 Single</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Default Rotation Speed (sec)</span>
+              <input type="number" id="pref-cycle-seconds" min="3" max="180" value="12" />
+            </label>
+          </div>
+          <div class="modal-footer-inline">
+            <div class="spacer"></div>
+            <button class="btn-primary" id="btn-save-prefs" type="button">Save preferences</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD / EDIT CAMERA MODAL -->
+  <div class="modal-backdrop" id="camera-modal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="camera-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="camera-modal-title">Edit Camera</h2>
+          <p>Override protocol, URLs, or slideshow rotation for this channel.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="camera-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="camera-form" class="form-grid">
+          <input type="hidden" id="cam-id" />
+          <label class="field">
+            <span>Camera Name</span>
+            <input type="text" id="cam-name" required placeholder="e.g. Front Driveway" />
+          </label>
+          <label class="field">
+            <span>Location Label</span>
+            <input type="text" id="cam-location" placeholder="e.g. Exterior · North" />
+          </label>
+          <label class="field">
+            <span>Protocol</span>
+            <select id="cam-protocol">
+              <option value="rtsp">RTSP (chN_0.264)</option>
+              <option value="bubble">Bubble / dvr163</option>
+              <option value="eseecloud">EseeCloud HTTP</option>
+              <option value="custom">Custom Stream URL</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>NVR Channel (0 = CH1)</span>
+            <input type="number" id="cam-channel" min="0" max="31" value="0" />
+          </label>
+          <label class="field">
+            <span>IP / Host (optional override)</span>
+            <input type="text" id="cam-host" placeholder="Uses NVR IP if blank" />
+          </label>
+          <label class="field">
+            <span>Port (optional override)</span>
+            <input type="number" id="cam-port" placeholder="Default for protocol" />
+          </label>
+          <label class="field">
+            <span>Username</span>
+            <input type="text" id="cam-username" placeholder="Uses NVR username if blank" />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input type="password" id="cam-password" placeholder="Leave blank to keep" autocomplete="new-password" />
+          </label>
+          <label class="field span-2 custom-url-field" hidden>
+            <span>Custom Main Stream URL (HD)</span>
+            <input type="text" id="cam-custom-main" placeholder="rtsp://user:pass@192.168.1.150:554/..." />
+          </label>
+          <label class="field span-2 custom-url-field" hidden>
+            <span>Custom Sub Stream URL (SD, optional)</span>
+            <input type="text" id="cam-custom-sub" placeholder="rtsp://user:pass@192.168.1.150:554/..." />
+          </label>
+          <label class="field span-2">
+            <span>HTTP Snapshot URL (optional fallback)</span>
+            <input type="text" id="cam-snapshot-url" placeholder="Auto-generated /cgi-bin/snapshot.cgi?chn=..." />
+          </label>
+          <label class="field">
+            <span>Default Stream</span>
+            <select id="cam-quality">
+              <option value="main">HD Main Stream</option>
+              <option value="sub">SD Sub Stream</option>
+            </select>
+          </label>
+          <div class="checkbox-stack">
+            <label class="check-item"><input type="checkbox" id="cam-enabled" checked /> Enabled</label>
+            <label class="check-item"><input type="checkbox" id="cam-ptz" /> Show PTZ controls</label>
+            <label class="check-item"><input type="checkbox" id="cam-audio" checked /> Audio enabled</label>
+          </div>
+          <div class="modal-footer-inline span-2">
+            <button class="btn-danger" id="btn-delete-cam" type="button">Delete</button>
+            <div class="spacer"></div>
+            <button class="btn-ghost" data-close-modal="camera-modal" type="button">Cancel</button>
+            <button class="btn-primary" type="submit">Save camera</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- SNAPSHOT LIGHTBOX -->
+  <div class="modal-backdrop" id="lightbox-modal" hidden>
+    <div class="modal-dialog modal-lightbox" role="dialog" aria-modal="true" aria-label="Snapshot preview">
+      <div class="modal-head">
+        <div>
+          <h2 id="lightbox-title">Snapshot</h2>
+          <p id="lightbox-meta">—</p>
+        </div>
+        <div class="section-actions">
+          <a class="btn-secondary" id="lightbox-download" download>Download</a>
+          <button class="btn-danger" id="lightbox-delete" type="button">Delete</button>
+          <button class="icon-btn" data-close-modal="lightbox-modal" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-body">
+        <img id="lightbox-img" alt="Captured security snapshot" />
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-HOUSE LIGHTING SYNC MODAL -->
+  <div class="modal-backdrop" id="lights-modal" hidden>
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="lights-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="lights-modal-title">In-House Lighting Sync</h2>
+          <p>Flash or illuminate Home Assistant, Hue, WLED, Shelly/Tasmota, or HTTP lights when security rules fire.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="lights-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-tabs" role="tablist">
+        <button class="modal-tab active" data-lights-tab="scenes" type="button">Alert Scenes</button>
+        <button class="modal-tab" data-lights-tab="devices" type="button">Connected Lights</button>
+        <button class="modal-tab" data-lights-tab="audio" type="button">Speaker Alerts</button>
+      </div>
+      <div class="modal-body">
+        <div class="active-light-bar" id="active-light-bar" hidden>
+          <span class="bulb-dot" id="active-light-dot"></span>
+          <span id="active-light-text">Active scene</span>
+          <button class="btn-secondary" id="btn-lights-restore" type="button">Restore / Stop All</button>
+        </div>
+
+        <!-- Scenes Pane -->
+        <div class="modal-pane active" data-lights-pane="scenes">
+          <div class="lights-cards" id="light-scenes-list"></div>
+          <div class="divider-or"><span>Add / Edit Scene</span></div>
+          <form id="scene-form" class="form-grid">
+            <input type="hidden" id="lsc-id" />
+            <label class="field">
+              <span>Scene Name</span>
+              <input type="text" id="lsc-name" required placeholder="e.g. Red Alarm Flash" />
+            </label>
+            <label class="field">
+              <span>Pattern</span>
+              <select id="lsc-pattern">
+                <option value="flash">Flash (Alarm strobe)</option>
+                <option value="pulse">Pulse (Gentle alert)</option>
+                <option value="solid">Solid (Steady on)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Color</span>
+              <input type="color" id="lsc-color" value="#ef4444" class="color-input" />
+            </label>
+            <label class="field">
+              <span>Brightness (%)</span>
+              <input type="number" id="lsc-brightness" min="1" max="100" value="100" />
+            </label>
+            <label class="field">
+              <span>Auto-revert after (sec)</span>
+              <input type="number" id="lsc-duration" min="5" max="3600" value="30" />
+            </label>
+            <div class="checkbox-stack">
+              <label class="check-item"><input type="checkbox" id="lsc-autorevert" checked /> Auto-off / revert after timer</label>
+            </div>
+            <div class="field span-2">
+              <span>Lights in this scene</span>
+              <div class="cam-check-grid" id="lsc-lights-checks"></div>
+            </div>
+            <div class="modal-footer-inline span-2">
+              <button class="btn-danger" id="btn-delete-scene" type="button" hidden>Delete</button>
+              <button class="btn-ghost" id="btn-reset-scene-form" type="button">New scene</button>
+              <div class="spacer"></div>
+              <button class="btn-primary" type="submit">Save scene</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Connected Lights Pane -->
+        <div class="modal-pane" data-lights-pane="devices">
+          <div class="lights-cards" id="lights-devices-list"></div>
+          <div class="divider-or"><span>Add / Edit Light or RF Bridge</span></div>
+          <form id="light-form" class="form-grid">
+            <input type="hidden" id="lt-id" />
+            <label class="field">
+              <span>Light / Group Name</span>
+              <input type="text" id="lt-name" required placeholder="e.g. Hallway Lamp" />
+            </label>
+            <label class="field">
+              <span>Room / Zone</span>
+              <input type="text" id="lt-room" placeholder="Indoor / Exterior" />
+            </label>
+            <label class="field span-2">
+              <span>Bridge / Protocol</span>
+              <select id="lt-type">
+                <option value="demo">Demo / Simulated (preview only)</option>
+                <option value="bond_bridge">RF Remote · Bond Bridge (local REST API)</option>
+                <option value="sonoff_rf">RF Remote · Sonoff RF Bridge (Tasmota HTTP)</option>
+                <option value="broadlink_rm">RF Remote · BroadLink RM4 Pro (local helper / HA)</option>
+                <option value="home_assistant">Home Assistant (Zigbee/Z-Wave/Matter/Tuya/WiZ)</option>
+                <option value="hue">Philips Hue Bridge (local API)</option>
+                <option value="wled">WLED Strip Controller (local JSON)</option>
+                <option value="http">Shelly / Tasmota / Generic HTTP URL</option>
+              </select>
+            </label>
+            <label class="field lt-field-host">
+              <span>Hub / Device URL</span>
+              <input type="url" id="lt-host" placeholder="http://192.168.1.20" />
+            </label>
+            <label class="field lt-field-entity">
+              <span>Entity / Device ID / RF Code</span>
+              <input type="text" id="lt-entity" placeholder="light.front_porch or Bond device id" />
+            </label>
+            <label class="field span-2 lt-field-token">
+              <span>API Token / Bond Token / Hue Key</span>
+              <input type="password" id="lt-token" placeholder="Token or key (leave blank to keep)" autocomplete="new-password" />
+            </label>
+            <label class="field lt-field-http" hidden>
+              <span>ON URL / RF ON Code</span>
+              <input type="text" id="lt-on-url" placeholder="http://192.168.1.50/relay/0?turn=on or RF code" />
+            </label>
+            <label class="field lt-field-http" hidden>
+              <span>OFF URL / RF OFF Code</span>
+              <input type="text" id="lt-off-url" placeholder="http://192.168.1.50/relay/0?turn=off or RF code" />
+            </label>
+            <p class="field-note span-2">For standard RF remotes (433/315 MHz), pair your remote once with a Wi-Fi RF blaster like a <strong>Bond Bridge</strong>, <strong>BroadLink RM4 Pro</strong>, or <strong>Sonoff RF Bridge</strong> so Auntie's Eyes can trigger it locally.</p>
+            <div class="modal-footer-inline span-2">
+              <button class="btn-danger" id="btn-delete-light" type="button" hidden>Delete</button>
+              <button class="btn-ghost" id="btn-reset-light-form" type="button">New light</button>
+              <div class="spacer"></div>
+              <button class="btn-primary" type="submit">Save light</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Synced Speaker Alerts Pane -->
+        <div class="modal-pane" data-lights-pane="audio">
+          <div class="lights-cards" id="audio-profiles-list"></div>
+          <div class="divider-or"><span>Add / Edit Speaker Alert</span></div>
+          <form id="audio-form" class="form-grid">
+            <input type="hidden" id="aud-id" />
+            <label class="field">
+              <span>Alert Name</span>
+              <input type="text" id="aud-name" required placeholder="e.g. Night Klaxon" />
+            </label>
+            <label class="field">
+              <span>Alert Mode</span>
+              <select id="aud-mode">
+                <option value="tone">Klaxon / Siren / Chime</option>
+                <option value="voice">Spoken Voice Alert (TTS)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Sound Preset</span>
+              <select id="aud-sound">
+                <option value="klaxon">Security Klaxon</option>
+                <option value="beep">Rapid Alert Beep</option>
+                <option value="warning">Perimeter Warning</option>
+                <option value="chime">Soft Arrival Chime</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Speaker Output</span>
+              <select id="aud-target">
+                <option value="browser">This Computer / Browser Speaker</option>
+                <option value="home_assistant">Home Assistant Speaker (Sonos/Nest/AirPlay)</option>
+                <option value="http">HTTP Local Speaker Bridge</option>
+              </select>
+            </label>
+            <label class="field span-2">
+              <span>Voice Message (supports <code>{name}</code>, <code>{camera}</code>, <code>{rule}</code>)</span>
+              <input type="text" id="aud-voice-text" placeholder="e.g. Security alert. Unrecognized person detected at {camera}." />
+            </label>
+            <label class="field">
+              <span>Volume (%)</span>
+              <input type="number" id="aud-volume" min="5" max="100" value="85" />
+            </label>
+            <label class="field">
+              <span>Repeat Count</span>
+              <input type="number" id="aud-repeat" min="1" max="10" value="2" />
+            </label>
+            <label class="field aud-net-field" hidden>
+              <span>Hub / Bridge URL</span>
+              <input type="url" id="aud-host" placeholder="http://192.168.1.20:8123" />
+            </label>
+            <label class="field aud-net-field" hidden>
+              <span>media_player entity_id</span>
+              <input type="text" id="aud-entity" placeholder="media_player.living_room" />
+            </label>
+            <div class="modal-footer-inline span-2">
+              <button class="btn-danger" id="btn-delete-audio" type="button" hidden>Delete</button>
+              <button class="btn-ghost" id="btn-stop-audio" type="button">Stop sound</button>
+              <button class="btn-ghost" id="btn-reset-audio-form" type="button">New alert</button>
+              <div class="spacer"></div>
+              <button class="btn-primary" type="submit">Save audio alert</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BUTLER / DOORMAN AI & PROPERTY DOCUMENTS VAULT MODAL -->
+  <div class="modal-backdrop" id="butler-modal" hidden>
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="butler-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="butler-modal-title">Butler / Doorman AI &amp; Property Vault</h2>
+          <p>Greets unknown visitors, cites quotable deed/survey/court rules on record, and escalates to alarms if needed.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="butler-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-tabs" role="tablist">
+        <button class="modal-tab active" data-butler-tab="doorman" type="button">Doorman &amp; Test Chat</button>
+        <button class="modal-tab" data-butler-tab="docs" type="button">Property Documents</button>
+        <button class="modal-tab" data-butler-tab="transcripts" type="button">Transcripts</button>
+      </div>
+      <div class="modal-body">
+        <!-- Tab 1: Doorman Settings & Live Demo Simulator -->
+        <div class="modal-pane active" data-butler-pane="doorman">
+          <div class="form-grid">
+            <div class="checkbox-stack">
+              <label class="check-item"><input type="checkbox" id="btl-enabled" /> Enable Butler AI on entrance camera</label>
+              <label class="check-item"><input type="checkbox" id="btl-speak" checked /> Speak replies aloud (TTS)</label>
+              <label class="check-item"><input type="checkbox" id="btl-escalate" checked /> Auto-escalate on refusal / threats</label>
+            </div>
+            <label class="field">
+              <span>Assigned Camera</span>
+              <select id="btl-camera"></select>
+            </label>
+            <label class="field">
+              <span>Attitude Mode</span>
+              <select id="btl-attitude">
+                <option value="auntie">Auntie (Midwestern — warm &amp; firm)</option>
+                <option value="polite">Polite Butler</option>
+                <option value="delivery">Delivery Helper</option>
+                <option value="firm">Firm / After-Hours Security</option>
+                <option value="legal_notice">Boundary / Official Notice</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Escalation Light + Alarm</span>
+              <div style="display:flex;gap:6px">
+                <select id="btl-esc-light" style="flex:1"></select>
+                <select id="btl-esc-audio" style="flex:1"></select>
+              </div>
+            </label>
+            <label class="field span-2">
+              <span>Custom Greeting Override (optional)</span>
+              <input type="text" id="btl-greeting" placeholder="Leave blank to use selected attitude greeting" />
+            </label>
+            <label class="field span-2">
+              <span>Optional Local AI (Ollama / OpenAI-compatible)</span>
+              <div class="butler-llm-row">
+                <label class="check-item"><input type="checkbox" id="btl-llm-enabled" /> Use LLM</label>
+                <input type="url" id="btl-llm-endpoint" placeholder="http://127.0.0.1:11434/api/chat" />
+                <input type="text" id="btl-llm-model" placeholder="llama3.2" style="max-width:130px" />
+              </div>
+            </label>
+          </div>
+          <div class="modal-footer-inline" style="margin-bottom:10px">
+            <span class="field-note">Two-way audio uses <code>go2rtc</code> backchannel when supported, with browser/speaker fallback.</span>
+            <div class="spacer"></div>
+            <button class="btn-primary" id="btn-save-butler" type="button">Save Butler settings</button>
+          </div>
+
+          <div class="divider-or"><span>Test Visitor Conversation</span></div>
+          <div class="butler-chat-log" id="butler-chat-log"></div>
+          <div class="butler-quick-chips">
+            <button type="button" class="filter-pill" data-btl-sample="">Trigger Greeting</button>
+            <button type="button" class="filter-pill" data-btl-sample="I'm dropping off a package from UPS.">Delivery</button>
+            <button type="button" class="filter-pill" data-btl-sample="Where is your property boundary line and driveway rule?">Ask boundary</button>
+            <button type="button" class="filter-pill" data-btl-sample="I'm not leaving this yard, mind your own business.">Refuse / Escalate</button>
+          </div>
+          <div class="butler-input-row">
+            <input type="text" id="btl-visitor-input" placeholder="Type what a visitor says at the door..." />
+            <button class="btn-primary" id="btn-btl-send" type="button">Send</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Property Documents Vault -->
+        <div class="modal-pane" data-butler-pane="docs">
+          <label class="field">
+            <span>Plain-English Property Rules &amp; Boundary Facts (always quotable)</span>
+            <textarea id="btl-key-facts" rows="4" class="docs-textarea" placeholder="One rule or boundary fact per line..."></textarea>
+          </label>
+          <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+            <button class="btn-secondary" id="btn-save-key-facts" type="button">Save key facts</button>
+          </div>
+
+          <div class="divider-or"><span>Uploaded Deed, Survey &amp; Court Documents (Local Only)</span></div>
+          <div class="docs-list" id="butler-docs-list"></div>
+
+          <form id="doc-upload-form" class="form-grid" style="margin-top:10px">
+            <label class="field">
+              <span>Document Title</span>
+              <input type="text" id="doc-title" required placeholder="e.g. North Fence Survey 2024" />
+            </label>
+            <label class="field">
+              <span>Category</span>
+              <select id="doc-category">
+                <option value="survey">Survey / Boundary Map</option>
+                <option value="deed">Deed / Metes &amp; Bounds</option>
+                <option value="court_order">Court Order</option>
+                <option value="easement">Easement / HOA</option>
+                <option value="rule">Posted Property Rules</option>
+              </select>
+            </label>
+            <label class="field span-2">
+              <span>Key Excerpt / Summary (for scanned PDFs or images)</span>
+              <textarea id="doc-summary" rows="2" class="docs-textarea" placeholder="Optional concise excerpt the Butler may quote verbatim..."></textarea>
+            </label>
+            <label class="field span-2">
+              <span>File (.txt, .md, .pdf, or image — stays strictly in <code>data/property-docs/</code>)</span>
+              <input type="file" id="doc-file" accept=".txt,.md,.csv,.pdf,image/*" class="file-input" />
+            </label>
+            <div class="span-2">
+              <label class="check-item"><input type="checkbox" id="doc-quotable" /> Quotable to visitors at the door (leave unchecked for private / reference-only deeds)</label>
+            </div>
+            <div class="modal-footer-inline span-2">
+              <span class="field-note">Spoken notices are logged with timestamps; not a substitute for legal counsel.</span>
+              <div class="spacer"></div>
+              <button class="btn-primary" type="submit">Add document</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Tab 3: Transcripts -->
+        <div class="modal-pane" data-butler-pane="transcripts">
+          <div class="docs-list" id="butler-transcripts-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4-POINT MAP CALIBRATION MODAL -->
+  <div class="modal-backdrop" id="modal-map-calibrate" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="cal-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="cal-modal-title">4-Point Ground Calibration</h2>
+          <p class="modal-sub">Click 4 matching ground spots (e.g., driveway corners, gate posts, patio edge) on the camera frame and on the overhead map.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-map-calibrate" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="cal-controls">
+          <label class="field" style="flex:1;max-width:260px">
+            <span>Camera</span>
+            <select id="cal-camera-select"></select>
+          </label>
+          <div class="cal-status" id="cal-status-text">Step 1: Click point <strong>1</strong> on the camera image (left), then its matching spot on the overhead map (right).</div>
+          <button class="btn-secondary" id="btn-cal-reset-pts" type="button">Reset points</button>
+          <button class="btn-ghost" id="btn-cal-clear-saved" type="button">Clear saved</button>
+        </div>
+        <div class="cal-split">
+          <div class="cal-pane">
+            <div class="cal-pane-label">Camera Frame <span id="cal-src-count">0/4</span></div>
+            <div class="cal-canvas" id="cal-src-wrap">
+              <img id="cal-src-img" alt="Camera frame for calibration" />
+              <svg id="cal-src-svg" viewBox="0 0 1000 562" preserveAspectRatio="none"></svg>
+            </div>
+          </div>
+          <div class="cal-pane">
+            <div class="cal-pane-label">Overhead Property Map <span id="cal-dst-count">0/4</span></div>
+            <div class="cal-canvas" id="cal-dst-wrap">
+              <img id="cal-dst-img" alt="Overhead map for calibration" hidden />
+              <svg id="cal-dst-svg" viewBox="0 0 1000 750" preserveAspectRatio="xMidYMid meet"></svg>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer-inline" style="margin-top:12px">
+          <span class="field-note">Saved locally in <code>data/map.json</code>. Uses pure-JS 3×3 perspective homography.</span>
+          <div class="spacer"></div>
+          <button class="btn-ghost" data-close-modal="modal-map-calibrate" type="button">Cancel</button>
+          <button class="btn-primary" id="btn-cal-save" type="button" disabled>Save calibration</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SOLAR AUTO-SLEEP OVERLAY -->
+  <div class="sleep-overlay" id="sleep-overlay" hidden>
+    <h2>Solar Battery Saver Active</h2>
+    <p>Live camera streaming paused while you were away or idle so your solar cameras can rest.</p>
+    <button class="btn-primary" id="btn-resume-live" type="button">Resume live viewing</button>
+  </div>
+
+  <!-- SERVER STOPPED OVERLAY -->
+  <div class="sleep-overlay" id="stopped-overlay" hidden>
+    <h2>Auntie's Eyes is stopped</h2>
+    <p>Auntie's Eyes, go2rtc, and camera streams have shut down cleanly. You can close this tab now, and start back up anytime using your <strong>Start Auntie's Eyes</strong> Desktop shortcut.</p>
+  </div>
+
+  <!-- DOCKED TALKBOX & TWO-WAY COMMS PANEL -->
+  <aside class="talkbox-panel" id="talkbox-panel" hidden aria-label="Camera Talkbox and Comms">
+    <div class="tb-head">
+      <div>
+        <h3 class="tb-title">Talkbox &amp; Camera Comms</h3>
+        <div class="tb-status" id="tb-cam-label">No camera selected</div>
+      </div>
+      <button type="button" class="mip-close" id="tb-close-btn" aria-label="Close Talkbox">✕</button>
+    </div>
+
+    <div class="tb-section">
+      <div class="tb-label"><span>Camera Speaker (VOP2P)</span><span id="tb-talk-status">Ready</span></div>
+      <button type="button" class="tb-ptt-btn" id="tb-ptt-btn">Hold to Talk (or hold V)</button>
+      <div class="tb-meter"><div class="tb-meter-fill" id="tb-meter-fill"></div></div>
+      <div class="tb-note">Streams 8 kHz G.711 A-law directly to your camera's KP2P talk socket (test on your JA-D300 while viewing live).</div>
+    </div>
+
+    <div class="tb-section">
+      <div class="tb-label"><span>Quick Prompts (Browser TTS)</span></div>
+      <div class="tb-quick-row">
+        <button type="button" class="tb-chip tb-phrase-chip" data-phrase="Hello, who is there?">Who's there?</button>
+        <button type="button" class="tb-chip tb-phrase-chip" data-phrase="Please state your business on this property.">State business</button>
+        <button type="button" class="tb-chip tb-phrase-chip" data-phrase="Can you hear me?">Can you hear me?</button>
+      </div>
+      <div class="tb-input-row">
+        <input type="text" id="tb-phrase-input" placeholder="Type a custom phrase..." />
+        <button type="button" class="tb-chip" id="tb-speak-btn">Speak</button>
+      </div>
+    </div>
+
+    <div class="tb-section">
+      <div class="tb-label"><span>Spirit-Box Sweep</span><span style="opacity:.7">Fun / Experimental</span></div>
+      <canvas class="tb-wave" id="tb-wave-canvas" width="300" height="44"></canvas>
+      <button type="button" class="tb-chip" id="tb-sb-toggle" style="width:100%;font-weight:700;padding:6px">▶ Start Spirit-Box Sweep</button>
+      <div class="tb-slider-row"><span>Speed</span><input type="range" id="tb-sb-speed" min="1" max="10" value="6" /></div>
+      <div class="tb-slider-row"><span>Volume</span><input type="range" id="tb-sb-volume" min="0" max="100" value="25" /></div>
+      <label class="check-item" style="font-size:11px"><input type="checkbox" id="tb-sls-map-chk" checked /> Drop experimental SLS Figure markers on map</label>
+    </div>
+  </aside>
+
+  <div class="sls-scanlines" aria-hidden="true"></div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/homography.js?v=5"></script>
+  <script src="/app.js?v=13"></script>
+  <script src="/features-v3.js?v=9"></script>
+  <script src="/map-v4.js?v=12"></script>
+  <script src="/ai-sls-v5.js?v=3"></script>
+  <script src="/v6-features.js?v=1"></script>
+  <script src="/v7-features.js?v=1"></script>
+</body>
+</html>
