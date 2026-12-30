@@ -56,7 +56,48 @@ const { getEmergencyState, triggerAutoAllLiveForDetection, listLiveObjects, upse
 const { handleV5Routes } = require('./lib/routes-v5');
 const { handleV6Routes } = require('./lib/routes-v6');
 const { handleV7Routes } = require('./lib/routes-v7');
+const { pickDeterrentForDetection } = require('./lib/deterrents');
+const { processPtzTracking } = require('./lib/ptz-tracker');
+const { handleV8Routes } = require('./lib/routes-v8');
 const { probeKp2pHello, checkFfmpeg, shutdownAll: shutdownKp2p } = require('./lib/kp2p-bridge');
+
+async function sendPtzCommand(cam, command) {
+  if (!cam) return { ok: false, error: 'No camera' };
+  const config = loadConfig();
+  if (config.mode === 'demo') {
+    return { ok: true, mode: 'demo', command, simulated: true };
+  }
+  if (!cam.ptzEnabled) {
+    return { ok: false, skipped: true, error: 'Camera is fixed (PTZ disabled)' };
+  }
+  const host = cam.host || config.nvr?.host;
+  const httpPort = Number(cam.httpPort) || Number(config.nvr?.httpPort) || 80;
+  if (!host) return { ok: false, error: 'No NVR/camera host configured for PTZ' };
+  const user = encodeURIComponent(cam.username || config.nvr?.username || 'admin');
+  const pass = encodeURIComponent(cam.password || config.nvr?.password || '');
+  const ch = Number(cam.channel) || 0;
+  const cmdMap = { up: 'up', down: 'down', left: 'left', right: 'right', zoom_in: 'zoomin', zoom_out: 'zoomout', stop: 'stop' };
+  if (cmdMap[command]) {
+    const ptzUrl = `http://${host}:${httpPort}/cgi-bin/hi3510/ptzctrl.cgi?-step=0&-act=${cmdMap[command]}&-chn=${ch}&-usr=${user}&-pwd=${pass}`;
+    try {
+      await fetchBinary(ptzUrl, 2500);
+      return { ok: true, mode: 'live', command };
+    } catch (err) {
+      return { ok: false, error: `PTZ CGI failed (${err.message})` };
+    }
+  }
+  if (/^preset_[1-4]$/.test(command)) {
+    const pNum = command.split('_')[1];
+    const presetUrl = `http://${host}:${httpPort}/cgi-bin/hi3510/preset.cgi?-act=goto&-number=${pNum}&-chn=${ch}&-usr=${user}&-pwd=${pass}`;
+    try {
+      await fetchBinary(presetUrl, 2500);
+      return { ok: true, mode: 'live', command, preset: pNum };
+    } catch (err) {
+      return { ok: false, error: `PTZ preset failed (${err.message})` };
+    }
+  }
+  return { ok: false, error: 'Unsupported PTZ command' };
+}
 
 // Active alert lighting state & auto-revert timers
 let activeLightAlert = null; // { sceneId, sceneName, color, pattern, lightIds, expiresAt, reason }
@@ -502,8 +543,9 @@ async function processDetection(body) {
   });
 
   // Project detection onto the Overhead Property Map (4-point homography or LoS fallback)
+  let mapObj = null;
   try {
-    upsertMapObjectFromEvent({
+    mapObj = upsertMapObjectFromEvent({
       ...event,
       trackId: body.trackId || body.identityId || `${category}`,
       alertTier: identity?.alertTier || (evaluation.action === 'full_alarm' ? 'alert' : 'known'),
@@ -511,6 +553,23 @@ async function processDetection(body) {
     }, broadcastSse);
   } catch (err) {
     console.warn('Map projection skipped:', err.message);
+  }
+
+  // Optional physical PTZ tracking + Home reset + Neighbor camera predictive handoff
+  let ptzResult = null;
+  try {
+    if (cam) {
+      ptzResult = await processPtzTracking({
+        camera: cam,
+        bbox: event.bbox,
+        trail: mapObj?.trail || [],
+        label,
+        sendPtzFn: sendPtzCommand,
+        broadcastSse
+      });
+    }
+  } catch (err) {
+    console.warn('PTZ tracking skipped:', err.message);
   }
 
   // Wake all 4 cameras live & pause Rotate / Solar Saver while any matching detection is active
@@ -570,7 +629,27 @@ async function processDetection(body) {
     ).catch((err) => ({ ok: false, error: err.message }));
   }
 
-  return { event, evaluation, lightingResult, audioResult };
+  // Optional selectable audio deterrent (Lion's Roar, Ghost Wailing, Guard Dog, etc.)
+  let deterrentResult = null;
+  try {
+    deterrentResult = pickDeterrentForDetection({
+      identity,
+      category,
+      evaluation,
+      cameraId: event.cameraId
+    });
+    if (deterrentResult) {
+      broadcastSse('deterrent', {
+        ...deterrentResult,
+        cameraId: event.cameraId,
+        cameraName: event.cameraName
+      });
+    }
+  } catch (err) {
+    console.warn('Deterrent trigger skipped:', err.message);
+  }
+
+  return { event, evaluation, lightingResult, audioResult, deterrentResult, ptzResult };
 }
 
 // ---------- API Router ----------
@@ -949,6 +1028,7 @@ async function handleApi(req, res, url) {
       yearRange: String(body.yearRange || '').trim().slice(0, 24),
       expectedFactory: String(body.expectedFactory || '').trim().slice(0, 240),
       nonStockTraits: Array.isArray(body.nonStockTraits) ? body.nonStockTraits.map((s) => String(s).trim().slice(0, 80)).filter(Boolean).slice(0, 12) : [],
+      deterrentId: typeof body.deterrentId === 'string' ? body.deterrentId.trim().slice(0, 60) : '',
       notes: String(body.notes || '').trim().slice(0, 240),
       statusTag: VALID_STATUS_TAGS.includes(body.statusTag) ? body.statusTag : 'ok',
       statusLabel: String(body.statusLabel || '').trim().slice(0, 60),
@@ -1039,6 +1119,7 @@ async function handleApi(req, res, url) {
         item.nonStockTraits = body.nonStockTraits.map((s) => String(s).trim().slice(0, 80)).filter(Boolean).slice(0, 12);
         infoChanged = true;
       }
+      if (typeof body.deterrentId === 'string') { item.deterrentId = body.deterrentId.trim().slice(0, 60); infoChanged = true; }
       if (typeof body.notes === 'string') { item.notes = body.notes.trim().slice(0, 240); infoChanged = true; }
       if (VALID_STATUS_TAGS.includes(body.statusTag)) { item.statusTag = body.statusTag; infoChanged = true; }
       if (typeof body.statusLabel === 'string') { item.statusLabel = body.statusLabel.trim().slice(0, 60); infoChanged = true; }
@@ -1609,6 +1690,11 @@ async function handleApi(req, res, url) {
     req, res, url, readJson, sendJson, broadcastSse
   });
   if (v7Handled !== false) return;
+
+  const v8Handled = await handleV8Routes({
+    req, res, url, readJson, sendJson, broadcastSse, sendPtzCommand
+  });
+  if (v8Handled !== false) return;
 
   return sendJson(res, 404, { error: `Unknown endpoint: ${method} ${pathname}` });
 }

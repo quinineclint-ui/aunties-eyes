@@ -1,0 +1,75 @@
+/* Auntie's Eyes v7.1 — Audio Deterrents & PTZ Tracking / Predictive Handoff */
+
+.v8-det-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.v8-det-card {
+  background: rgba(20, 29, 44, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+.v8-det-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.v8-det-src {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+.v8-det-src.real {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+.v8-det-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.v8-det-actions a {
+  color: #7dd3fc;
+  font-size: 0.71rem;
+  text-decoration: none;
+  margin-left: auto;
+}
+.v8-det-actions a:hover { text-decoration: underline; }
+
+.v8-hw-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.map-handoff-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+@keyframes v8Dash {
+  to { stroke-dashoffset: -24; }
+}
+.v8-handoff-line {
+  animation: v8Dash 0.8s linear infinite;
+}

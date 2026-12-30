@@ -1,4 +1,4 @@
-=== Auntie's Eyes v7.0.0 for Windows (JA-D300 KP2P + GitHub Auto-Update) ===
+=== Auntie's Eyes v7.1.0 for Windows (JA-D300 KP2P + GitHub Auto-Update) ===
 
 Welcome, Nephew & Niece!
 
@@ -20,6 +20,19 @@ EASY START, STOP & AUTO-UPDATE:
 - Stopping anytime:
   * Click the red Power button inside Auntie's Eyes (top right), OR
   * Click the "Stop Auntie's Eyes" shortcut on your Desktop / Start Menu.
+
+NEW IN v7.1.0:
+- Selectable Audio Deterrents ("Deterrents"): 10 built-in presets (Lion's
+  Roar, Ghost Wailing, Guard Dog, Wolf Howl, Rattlesnake, Hawk Screech,
+  Air Horn, Thunder Crack, Spooky Chains, Klaxon) with one-click Freesound CC0
+  links & real .mp3/.wav uploads that automatically replace the synth preview.
+  Assignable by category (wildlife, trespasser, danger, restricted) OR per
+  specific ID'd object — trusted family/pets never trigger automatically.
+- PTZ Auto-Track, OG/Home Reset & Predictive Neighbor Handoff ("PTZ Track"):
+  physically tracks moving objects on motorized PTZ cameras and returns them
+  to Home/OG (preset_1) after quiet time. Even on fixed JA-D300 cameras,
+  predicts the next camera along the map trajectory and flashes a live
+  handoff beam across your Property Map!
 
 NEW IN v7.0.0:
 - Live Captions ("CC Mic") & Separate Transcript Archive ("Transcripts"):

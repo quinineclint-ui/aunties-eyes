@@ -31,6 +31,9 @@ data/transcripts-index.json
 data/recordings/*
 data/recordings-config.json
 data/recordings-index.json
+data/deterrents.json
+data/deterrent-audio/*
+data/ptz-tracking.json
 data/.last-update
 data/.cache-migrated-v6
 data/*.pid
