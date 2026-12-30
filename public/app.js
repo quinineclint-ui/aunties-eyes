@@ -36,7 +36,20 @@
     layout: 'focus',
     mode: 'demo',
     siteName: 'My Property',
-    slideshow: { autoStart: false, defaultDurationSec: 12, pauseOnInteract: true, autoSwitchOnDetect: true, allLiveOnDetect: true, detectTrigger: 'alerts', detectHoldSec: 20 },
+    slideshow: {
+      autoStart: false,
+      defaultDurationSec: 12,
+      pauseOnInteract: true,
+      autoSwitchOnDetect: true,
+      allLiveOnDetect: true,
+      detectTrigger: 'full_alarm',
+      detectHoldSec: 20,
+      fastPrewarm: true,
+      waitForFirstFrame: true,
+      prewarmLeadSec: 9,
+      warmStandbySec: 18,
+      maxWaitLoadSec: 30
+    },
     notifications: { soundEnabled: true, webhookUrl: '', webhookFormat: 'json', aiWorkerUrl: 'http://127.0.0.1:8000' },
     nvr: { host: '', port: 554, httpPort: 80, bubblePort: 34567, username: 'admin', hasPassword: false, protocol: 'rtsp', channels: 4 },
     cameras: [],
@@ -61,6 +74,9 @@
     rotationPausedByInteract: false,
     rotationPausedByDetection: false,
     rotationHoldUntil: 0,
+    rotationWaitingFirstFrame: false,
+    rotationLoadStartMs: 0,
+    rotationPrewarmedCamId: '',
     autoAllLiveActive: false,
     preDetectLayout: null,
     lastInteractAt: 0,
@@ -232,10 +248,21 @@
       if (state.rotationPausedByDetection) {
         const holdSec = Math.max(0, Math.ceil((state.rotationHoldUntil - Date.now()) / 1000));
         countdown.textContent = `Alert ${holdSec}s`;
+      } else if (state.rotationWaitingFirstFrame && state.mode === 'live') {
+        const waitedSec = Math.max(0, Math.round((Date.now() - state.rotationLoadStartMs) / 1000));
+        countdown.textContent = `Waking ${waitedSec}s`;
       } else {
         countdown.textContent = state.rotationPausedByInteract ? 'Paused' : `${remainSec}s`;
       }
     }
+  }
+
+  function peekNextRotationCamera() {
+    const cams = enabledCameras();
+    if (cams.length < 2) return null;
+    const queue = buildRotationQueue(cams, Math.max(12, cams.length * 4));
+    if (queue.length < 2) return null;
+    return queue[(state.rotationCycleIndex + 1) % queue.length] || null;
   }
 
   function advanceSlide(delta = 1) {
@@ -249,12 +276,26 @@
     state.rotationCycleIndex = (state.rotationCycleIndex + delta + queue.length) % queue.length;
     const next = queue[state.rotationCycleIndex];
     state.selectedCameraId = next.id;
+    state.rotationPrewarmedCamId = '';
+    state.rotationLoadStartMs = Date.now();
+    state.rotationWaitingFirstFrame = state.mode === 'live' && state.slideshow.waitForFirstFrame !== false;
     syncCurrentRotationDuration();
     renderLiveGrid();
   }
 
+  document.addEventListener('esee:live-frame', (ev) => {
+    const camId = ev?.detail?.cameraId;
+    if (camId && camId === state.selectedCameraId && state.rotationWaitingFirstFrame) {
+      state.rotationWaitingFirstFrame = false;
+      updateRotationProgressUi();
+    }
+  });
+
   function startRotation() {
     state.rotationPlaying = true;
+    state.rotationPrewarmedCamId = '';
+    state.rotationLoadStartMs = Date.now();
+    state.rotationWaitingFirstFrame = state.mode === 'live' && state.slideshow.waitForFirstFrame !== false;
     if (state.layout !== 'focus' && state.layout !== '1x1') state.layout = 'focus';
     syncCurrentRotationDuration();
     if (state.rotationTimer) clearInterval(state.rotationTimer);
@@ -268,7 +309,32 @@
         updateRotationProgressUi();
         return;
       }
+      // Wait for first live frame before burning the viewing countdown (safety cap skips truly offline cameras)
+      if (state.rotationWaitingFirstFrame && state.mode === 'live' && state.slideshow.waitForFirstFrame !== false) {
+        const maxWaitMs = Math.max(10, Math.min(60, Number(state.slideshow.maxWaitLoadSec) || 30)) * 1000;
+        if (Date.now() - state.rotationLoadStartMs < maxWaitMs) {
+          updateRotationProgressUi();
+          return;
+        }
+        state.rotationWaitingFirstFrame = false;
+      }
       state.rotationElapsedMs += 200;
+      const remainMs = state.rotationDurationMs - state.rotationElapsedMs;
+      // Lookahead pre-warm the NEXT camera before switching so handoff is near-instant!
+      if (state.mode === 'live' && state.slideshow.fastPrewarm !== false) {
+        const leadMs = Math.max(4, Math.min(25, Number(state.slideshow.prewarmLeadSec) || 9)) * 1000;
+        if (remainMs <= leadMs && remainMs > 400) {
+          const upcoming = peekNextRotationCamera();
+          if (upcoming && upcoming.id !== state.selectedCameraId && state.rotationPrewarmedCamId !== upcoming.id) {
+            state.rotationPrewarmedCamId = upcoming.id;
+            fetch('/api/fastload/warmup', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ cameraId: upcoming.id, stream: 1, holdSec: Math.round(leadMs / 1000) + 8 })
+            }).catch(() => {});
+          }
+        }
+      }
       if (state.rotationElapsedMs >= state.rotationDurationMs) {
         advanceSlide(1);
       } else {
@@ -283,6 +349,8 @@
     state.rotationPlaying = false;
     state.rotationPausedByInteract = false;
     state.rotationPausedByDetection = false;
+    state.rotationWaitingFirstFrame = false;
+    state.rotationPrewarmedCamId = '';
     state.rotationHoldUntil = 0;
     if (state.rotationTimer) {
       clearInterval(state.rotationTimer);
@@ -362,112 +430,139 @@
       tick();
     };
 
-    const startMseFallback = () => {
-      if (stopped || !('MediaSource' in window)) return startSnapshotPolling();
-      const video = document.createElement('video');
-      video.className = 'cam-media';
-      video.autoplay = true;
-      video.muted = true;
-      video.playsInline = true;
-      video.addEventListener('loadeddata', () => {
-        if (!stopped) document.dispatchEvent(new CustomEvent('esee:live-frame', { detail: { cameraId: cam.id } }));
-      });
-      mediaWrap.replaceChildren(video);
-      applyZoomTransform(cam.id, video);
-
-      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      try {
-        ws = new WebSocket(`${wsProto}//${location.host}/go2rtc/api/ws?src=${encodeURIComponent(streamName)}`);
-      } catch {
-        return startSnapshotPolling();
-      }
-      ws.binaryType = 'arraybuffer';
-      let opened = false;
-      let ms;
-      let sb;
-      const queue = [];
-      const flush = () => {
-        if (sb && !sb.updating && queue.length) {
-          try { sb.appendBuffer(queue.shift()); } catch { /* ignore */ }
-        }
+      const loadStartMs = Date.now();
+      const reportLoad = (transport) => {
+        const ms = Date.now() - loadStartMs;
+        try {
+          const cache = JSON.parse(localStorage.getItem('ae_fast_transport_v1') || '{}');
+          cache[cam.id] = transport;
+          localStorage.setItem('ae_fast_transport_v1', JSON.stringify(cache));
+        } catch { /* ignore */ }
+        fetch('/api/fastload/report-load', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cameraId: cam.id, loadMs: ms, transport })
+        }).catch(() => {});
       };
-      ws.onopen = () => {
-        opened = true;
-        ms = new MediaSource();
-        video.src = URL.createObjectURL(ms);
-        ms.addEventListener('sourceopen', () => {
-          if (stopped) return;
-          ws.send(JSON.stringify({ type: 'mse', value: 'avc1.640029,avc1.4D4029,avc1.42E01E,mp4a.40.2' }));
+
+      const startMseFallback = () => {
+        if (stopped || !('MediaSource' in window)) return startSnapshotPolling();
+        const video = document.createElement('video');
+        video.className = 'cam-media';
+        video.autoplay = true;
+        video.muted = true;
+        video.playsInline = true;
+        video.addEventListener('loadeddata', () => {
+          if (!stopped) {
+            reportLoad('mse');
+            document.dispatchEvent(new CustomEvent('esee:live-frame', { detail: { cameraId: cam.id } }));
+          }
         });
-      };
-      ws.onmessage = (ev) => {
-        if (stopped) return;
-        if (typeof ev.data === 'string') {
-          try {
-            const msg = JSON.parse(ev.data);
-            if (msg.type === 'mse' && ms && ms.readyState === 'open' && !sb) {
-              sb = ms.addSourceBuffer(msg.value);
-              sb.mode = 'segments';
-              sb.addEventListener('updateend', flush);
-              fallbackEl.hidden = true;
-            }
-          } catch { /* ignore */ }
-        } else {
-          queue.push(new Uint8Array(ev.data));
-          flush();
+        mediaWrap.replaceChildren(video);
+        applyZoomTransform(cam.id, video);
+
+        const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        try {
+          ws = new WebSocket(`${wsProto}//${location.host}/go2rtc/api/ws?src=${encodeURIComponent(streamName)}`);
+        } catch {
+          return startSnapshotPolling();
         }
+        ws.binaryType = 'arraybuffer';
+        let opened = false;
+        let ms;
+        let sb;
+        const queue = [];
+        const flush = () => {
+          if (sb && !sb.updating && queue.length) {
+            try { sb.appendBuffer(queue.shift()); } catch { /* ignore */ }
+          }
+        };
+        ws.onopen = () => {
+          opened = true;
+          ms = new MediaSource();
+          video.src = URL.createObjectURL(ms);
+          ms.addEventListener('sourceopen', () => {
+            if (stopped) return;
+            ws.send(JSON.stringify({ type: 'mse', value: 'avc1.640029,avc1.4D4029,avc1.42E01E,mp4a.40.2' }));
+          });
+        };
+        ws.onmessage = (ev) => {
+          if (stopped) return;
+          if (typeof ev.data === 'string') {
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg.type === 'mse' && ms && ms.readyState === 'open' && !sb) {
+                sb = ms.addSourceBuffer(msg.value);
+                sb.mode = 'segments';
+                sb.addEventListener('updateend', flush);
+                fallbackEl.hidden = true;
+              }
+            } catch { /* ignore */ }
+          } else {
+            queue.push(new Uint8Array(ev.data));
+            flush();
+          }
+        };
+        ws.onerror = () => { if (!stopped) startSnapshotPolling(); };
+        ws.onclose = () => { if (!stopped && !opened) startSnapshotPolling(); };
       };
-      ws.onerror = () => { if (!stopped) startSnapshotPolling(); };
-      ws.onclose = () => { if (!stopped && !opened) startSnapshotPolling(); };
-    };
 
-    const startWebRtc = async () => {
-      if (!state.go2rtc.connected || typeof RTCPeerConnection === 'undefined') return startSnapshotPolling();
-      const video = document.createElement('video');
-      video.className = 'cam-media';
-      video.autoplay = true;
-      video.muted = !cam.audioEnabled;
-      video.playsInline = true;
-      video.addEventListener('loadeddata', () => {
-        if (!stopped) document.dispatchEvent(new CustomEvent('esee:live-frame', { detail: { cameraId: cam.id } }));
-      });
-      mediaWrap.replaceChildren(video);
-      applyZoomTransform(cam.id, video);
+      const startWebRtc = async () => {
+        if (!state.go2rtc.connected || typeof RTCPeerConnection === 'undefined') return startSnapshotPolling();
+        const video = document.createElement('video');
+        video.className = 'cam-media';
+        video.autoplay = true;
+        video.muted = !cam.audioEnabled;
+        video.playsInline = true;
+        video.addEventListener('loadeddata', () => {
+          if (!stopped) {
+            reportLoad('webrtc');
+            document.dispatchEvent(new CustomEvent('esee:live-frame', { detail: { cameraId: cam.id } }));
+          }
+        });
+        mediaWrap.replaceChildren(video);
+        applyZoomTransform(cam.id, video);
 
-      pc = new RTCPeerConnection({ iceServers: [] });
-      pc.addTransceiver('video', { direction: 'recvonly' });
-      if (cam.audioEnabled) pc.addTransceiver('audio', { direction: 'recvonly' });
-      pc.ontrack = (ev) => {
-        if (stopped) return;
-        if (!video.srcObject) video.srcObject = ev.streams[0];
-        fallbackEl.hidden = true;
-      };
-      pc.onconnectionstatechange = () => {
-        if (!stopped && pc.connectionState === 'failed') {
+        pc = new RTCPeerConnection({ iceServers: [] });
+        pc.addTransceiver('video', { direction: 'recvonly' });
+        if (cam.audioEnabled) pc.addTransceiver('audio', { direction: 'recvonly' });
+        pc.ontrack = (ev) => {
+          if (stopped) return;
+          if (!video.srcObject) video.srcObject = ev.streams[0];
+          fallbackEl.hidden = true;
+        };
+        pc.onconnectionstatechange = () => {
+          if (!stopped && pc.connectionState === 'failed') {
+            try { pc.close(); } catch { /* ignore */ }
+            startMseFallback();
+          }
+        };
+        try {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          const res = await fetch(`/go2rtc/api/webrtc?src=${encodeURIComponent(streamName)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/sdp' },
+            body: offer.sdp
+          });
+          if (!res.ok) throw new Error(`WebRTC HTTP ${res.status}`);
+          const answerSdp = await res.text();
+          if (stopped) return;
+          await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+        } catch {
           try { pc.close(); } catch { /* ignore */ }
           startMseFallback();
         }
       };
-      try {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        const res = await fetch(`/go2rtc/api/webrtc?src=${encodeURIComponent(streamName)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/sdp' },
-          body: offer.sdp
-        });
-        if (!res.ok) throw new Error(`WebRTC HTTP ${res.status}`);
-        const answerSdp = await res.text();
-        if (stopped) return;
-        await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
-      } catch {
-        try { pc.close(); } catch { /* ignore */ }
-        startMseFallback();
-      }
-    };
 
-    showFallback('Connecting to stream…');
-    startWebRtc();
+      showFallback('Connecting to stream…');
+      let preferred = 'webrtc';
+      try {
+        const cache = JSON.parse(localStorage.getItem('ae_fast_transport_v1') || '{}');
+        if (cache[cam.id] === 'mse') preferred = 'mse';
+      } catch { /* ignore */ }
+      if (preferred === 'mse' && state.go2rtc.connected) startMseFallback();
+      else startWebRtc();
 
     return {
       stop() {
@@ -1347,13 +1442,16 @@
     state.events.unshift(evt);
     const action = msg.evaluation?.action || evt.action;
 
-    // Auto-pause rotation, suspend Solar Saver & wake all 4 cameras live on matching detection
+    const verdict = msg.verification?.verdict || evt.verification?.verdict || '';
+    // Auto-pause rotation, suspend Solar Saver & wake all 4 cameras live ONLY on verified matching detections
     const triggerMode = ['full_alarm', 'alerts', 'all'].includes(state.slideshow.detectTrigger)
       ? state.slideshow.detectTrigger
-      : 'alerts';
-    const matchesTrigger = triggerMode === 'full_alarm'
-      ? action === 'full_alarm'
-      : (triggerMode === 'all' ? action !== 'suppress' : (action === 'full_alarm' || action === 'notify'));
+      : 'full_alarm';
+    const matchesTrigger = (verdict === 'checking' || verdict === 'suppressed')
+      ? false
+      : (triggerMode === 'full_alarm'
+        ? action === 'full_alarm'
+        : (triggerMode === 'all' ? action !== 'suppress' : (action === 'full_alarm' || action === 'notify')));
 
     let switchedCamera = false;
     if (matchesTrigger && evt.cameraId && (state.slideshow.autoSwitchOnDetect !== false || state.slideshow.allLiveOnDetect !== false)) {

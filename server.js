@@ -60,7 +60,13 @@ const { loadDeterrents, pickDeterrentForDetection } = require('./lib/deterrents'
 const { processPtzTracking } = require('./lib/ptz-tracker');
 const { startSpotlightPattern, stopAllSpotlightPatterns } = require('./lib/spotlight-patterns');
 const { handleV8Routes } = require('./lib/routes-v8');
+const { loadSentryConfig, startSentrySearch, stopAllSentrySearches, notifyTargetReacquired } = require('./lib/sentry-search');
+const { verifyDetection } = require('./lib/verifier');
+const { handleV9Routes } = require('./lib/routes-v9');
 const { probeKp2pHello, checkFfmpeg, sendControlCommand, shutdownAll: shutdownKp2p } = require('./lib/kp2p-bridge');
+
+// Lost-target Sentry Search timers keyed by cameraId
+const sentryLostTimers = new Map();
 
 async function sendPtzCommand(cam, command) {
   if (!cam) return { ok: false, error: 'No camera' };
@@ -119,6 +125,14 @@ async function restoreAllLights(reason = 'manual') {
     broadcastSse,
     isDemo: cfg.mode !== 'live',
     reason
+  });
+  for (const t of sentryLostTimers.values()) clearTimeout(t);
+  sentryLostTimers.clear();
+  stopAllSentrySearches({
+    sendPtzFn: sendPtzCommand,
+    broadcastSse,
+    reason,
+    resetHome: true
   });
   const lighting = loadLighting();
   const prev = activeLightAlert;
@@ -387,8 +401,13 @@ function buildPublicState(config, go2rtcStatus, aiStatus) {
       pauseOnInteract: config.slideshow?.pauseOnInteract !== false,
       autoSwitchOnDetect: config.slideshow?.autoSwitchOnDetect !== false,
       allLiveOnDetect: config.slideshow?.allLiveOnDetect !== false,
-      detectTrigger: ['full_alarm', 'alerts', 'all'].includes(config.slideshow?.detectTrigger) ? config.slideshow.detectTrigger : 'alerts',
-      detectHoldSec: Math.max(5, Math.min(300, Number(config.slideshow?.detectHoldSec) || 20))
+      detectTrigger: ['full_alarm', 'alerts', 'all'].includes(config.slideshow?.detectTrigger) ? config.slideshow.detectTrigger : 'full_alarm',
+      detectHoldSec: Math.max(5, Math.min(300, Number(config.slideshow?.detectHoldSec) || 20)),
+      fastPrewarm: config.slideshow?.fastPrewarm !== false,
+      waitForFirstFrame: config.slideshow?.waitForFirstFrame !== false,
+      prewarmLeadSec: Math.max(4, Math.min(25, Number(config.slideshow?.prewarmLeadSec) || 9)),
+      warmStandbySec: Math.max(4, Math.min(45, Number(config.slideshow?.warmStandbySec) || 18)),
+      maxWaitLoadSec: Math.max(10, Math.min(60, Number(config.slideshow?.maxWaitLoadSec) || 30))
     },
     notifications: {
       soundEnabled: config.notifications?.soundEnabled !== false,
@@ -505,7 +524,7 @@ async function processDetection(body) {
   }
 
   const timestamp = body.timestamp ? new Date(body.timestamp) : new Date();
-  const evaluation = evaluateSchedules(
+  const rawEvaluation = evaluateSchedules(
     schedules,
     { cameraId: cam?.id || body.cameraId || null, category },
     identity,
@@ -517,12 +536,46 @@ async function processDetection(body) {
     : (body.label || `Unknown ${category}`);
   const conf = typeof body.confidence === 'number' ? Math.max(0, Math.min(1, body.confidence)) : null;
 
-  const actionText = {
-    full_alarm: 'FULL ALARM',
-    notify: 'alert',
-    quiet_log: 'quiet log',
-    suppress: 'suppressed'
-  }[evaluation.action] || evaluation.action;
+  // Multi-method verification & false-positive suppression gate
+  const verification = verifyDetection({
+    cameraId: cam?.id || body.cameraId || null,
+    category,
+    confidence: conf,
+    bbox: body.bbox && typeof body.bbox === 'object' ? body.bbox : null,
+    identity,
+    source: body.source || (body.simulated ? 'test' : 'unknown'),
+    motionScore: typeof body.motionScore === 'number' ? body.motionScore : null,
+    scheduleAction: rawEvaluation.action,
+    bypassForManual: Boolean(body.bypassVerifier || body.manual)
+  });
+
+  const evaluation = {
+    ...rawEvaluation,
+    rawAction: rawEvaluation.action,
+    action: verification.effectiveAction,
+    sound: rawEvaluation.sound && verification.verdict === 'full_alarm',
+    webhook: rawEvaluation.webhook && (verification.verdict === 'full_alarm' || verification.verdict === 'notify'),
+    lightSceneId: verification.verdict === 'full_alarm' ? rawEvaluation.lightSceneId : null,
+    audioProfileId: verification.verdict === 'full_alarm' ? rawEvaluation.audioProfileId : null
+  };
+
+  // If this camera was actively running Sentry Search and we reacquired a verified target, stop scanning!
+  if (cam && (verification.verdict === 'notify' || verification.verdict === 'full_alarm')) {
+    notifyTargetReacquired(cam.id, { sendPtzFn: sendPtzCommand, broadcastSse });
+    if (sentryLostTimers.has(cam.id)) {
+      clearTimeout(sentryLostTimers.get(cam.id));
+      sentryLostTimers.delete(cam.id);
+    }
+  }
+
+  const actionText = verification.verdict === 'checking'
+    ? 'checking'
+    : ({
+      full_alarm: 'FULL ALARM',
+      notify: 'alert',
+      quiet_log: 'quiet log',
+      suppress: 'suppressed'
+    }[evaluation.action] || evaluation.action);
 
   const event = appendEvent({
     type: 'detection',
@@ -544,50 +597,62 @@ async function processDetection(body) {
     ruleId: evaluation.ruleId,
     ruleName: evaluation.ruleName,
     action: evaluation.action,
+    verification: {
+      verdict: verification.verdict,
+      score: verification.score,
+      framesSeen: verification.framesSeen,
+      moved: verification.moved,
+      dualSourceAgreed: Boolean(verification.dualSourceAgreed),
+      reasons: verification.reasons.slice(0, 3)
+    },
     bbox: body.bbox && typeof body.bbox === 'object' ? body.bbox : null,
     cropUrl,
-    message: `${label}${conf !== null ? ` (${Math.round(conf * 100)}%)` : ''}${body.ocrText ? ` · [${String(body.ocrText).slice(0, 40)}]` : ''} · ${actionText}${evaluation.ruleName ? ` via "${evaluation.ruleName}"` : ''}`,
+    message: `${label}${conf !== null ? ` (${Math.round(conf * 100)}%)` : ''}${body.ocrText ? ` · [${String(body.ocrText).slice(0, 40)}]` : ''} · ${actionText}${verification.score < 1 ? ` [${Math.round(verification.score * 100)}%]` : ''}${evaluation.ruleName ? ` via "${evaluation.ruleName}"` : ''}`,
     timestamp: timestamp.toISOString()
   });
 
-  // Project detection onto the Overhead Property Map (4-point homography or LoS fallback)
+  // Project detection onto the Overhead Property Map (skip noise that was suppressed by verifier)
   let mapObj = null;
-  try {
-    mapObj = upsertMapObjectFromEvent({
-      ...event,
-      trackId: body.trackId || body.identityId || `${category}`,
-      alertTier: identity?.alertTier || (evaluation.action === 'full_alarm' ? 'alert' : 'known'),
-      simulated: Boolean(body.simulated)
-    }, broadcastSse);
-  } catch (err) {
-    console.warn('Map projection skipped:', err.message);
-  }
-
-  // Optional physical PTZ tracking + Home reset + Neighbor camera predictive handoff
-  let ptzResult = null;
-  try {
-    if (cam) {
-      ptzResult = await processPtzTracking({
-        camera: cam,
-        bbox: event.bbox,
-        trail: mapObj?.trail || [],
-        label,
-        sendPtzFn: sendPtzCommand,
-        broadcastSse
-      });
+  if (verification.verdict !== 'suppressed') {
+    try {
+      mapObj = upsertMapObjectFromEvent({
+        ...event,
+        trackId: body.trackId || body.identityId || `${category}`,
+        alertTier: identity?.alertTier || (evaluation.action === 'full_alarm' ? 'alert' : 'known'),
+        simulated: Boolean(body.simulated)
+      }, broadcastSse);
+    } catch (err) {
+      console.warn('Map projection skipped:', err.message);
     }
-  } catch (err) {
-    console.warn('PTZ tracking skipped:', err.message);
   }
 
-  // Wake all 4 cameras live & pause Rotate / Solar Saver while any matching detection is active
+  // Optional physical PTZ tracking + Home reset + Neighbor camera predictive handoff (only on confirmed targets)
+  let ptzResult = null;
+  if (verification.verdict === 'notify' || verification.verdict === 'full_alarm') {
+    try {
+      if (cam) {
+        ptzResult = await processPtzTracking({
+          camera: cam,
+          bbox: event.bbox,
+          trail: mapObj?.trail || [],
+          label,
+          sendPtzFn: sendPtzCommand,
+          broadcastSse
+        });
+      }
+    } catch (err) {
+      console.warn('PTZ tracking skipped:', err.message);
+    }
+  }
+
+  // Wake all 4 cameras live & pause Rotate / Solar Saver ONLY when detection passes verification & matches detectTrigger
   try {
     const triggerMode = ['full_alarm', 'alerts', 'all'].includes(config.slideshow?.detectTrigger)
       ? config.slideshow.detectTrigger
-      : 'alerts';
+      : 'full_alarm';
     const matchesTrigger = triggerMode === 'full_alarm'
       ? evaluation.action === 'full_alarm'
-      : (triggerMode === 'all' ? evaluation.action !== 'suppress' : (evaluation.action === 'full_alarm' || evaluation.action === 'notify'));
+      : (triggerMode === 'all' ? (verification.verdict !== 'suppressed' && verification.verdict !== 'checking') : (evaluation.action === 'full_alarm' || evaluation.action === 'notify'));
     if (config.slideshow?.allLiveOnDetect !== false && matchesTrigger) {
       triggerAutoAllLiveForDetection({
         cameraId: event.cameraId,
@@ -604,6 +669,7 @@ async function processDetection(body) {
   broadcastSse('detection', {
     event,
     evaluation,
+    verification,
     soundEnabled: config.notifications?.soundEnabled !== false && evaluation.sound
   });
 
@@ -637,39 +703,63 @@ async function processDetection(body) {
     ).catch((err) => ({ ok: false, error: err.message }));
   }
 
-  // Optional selectable audio deterrent (Lion's Roar, Ghost Wailing, Guard Dog, etc.)
+  // Optional selectable audio deterrent (only when verified — never fires on unconfirmed/checking noise!)
   let deterrentResult = null;
-  try {
-    deterrentResult = pickDeterrentForDetection({
-      identity,
-      category,
-      evaluation,
-      cameraId: event.cameraId
-    });
-    if (deterrentResult) {
-      broadcastSse('deterrent', {
-        ...deterrentResult,
-        cameraId: event.cameraId,
-        cameraName: event.cameraName
+  if (verification.verdict === 'notify' || verification.verdict === 'full_alarm') {
+    try {
+      deterrentResult = pickDeterrentForDetection({
+        identity,
+        category,
+        evaluation,
+        cameraId: event.cameraId
       });
-      const detCfg = loadDeterrents();
-      if (detCfg.flashCameraLight && cam) {
-        deterrentResult.spotlight = startSpotlightPattern({
-          camera: cam,
-          pattern: detCfg.spotlightPattern || 'alert_flash',
-          durationSec: detCfg.spotlightDurationSec || 20,
-          mode: config.mode || 'demo',
-          sendControlFn: sendControlCommand,
-          broadcastSse,
-          reason: `deterrent:${deterrentResult.preset.name}`
+      if (deterrentResult) {
+        broadcastSse('deterrent', {
+          ...deterrentResult,
+          cameraId: event.cameraId,
+          cameraName: event.cameraName
         });
+        const detCfg = loadDeterrents();
+        if (detCfg.flashCameraLight && cam) {
+          deterrentResult.spotlight = startSpotlightPattern({
+            camera: cam,
+            pattern: detCfg.spotlightPattern || 'alert_flash',
+            durationSec: detCfg.spotlightDurationSec || 20,
+            mode: config.mode || 'demo',
+            sendControlFn: sendControlCommand,
+            broadcastSse,
+            reason: `deterrent:${deterrentResult.preset.name}`
+          });
+        }
       }
+    } catch (err) {
+      console.warn('Deterrent trigger skipped:', err.message);
     }
-  } catch (err) {
-    console.warn('Deterrent trigger skipped:', err.message);
   }
 
-  return { event, evaluation, lightingResult, audioResult, deterrentResult, ptzResult };
+  // Arm Sentry Search lost-target sweep if an alert target disappears during active alerting
+  try {
+    const sentryCfg = loadSentryConfig();
+    if (cam && sentryCfg.enabled && sentryCfg.triggerOnLostAlert && (evaluation.action === 'full_alarm' || (getEmergencyState().active && evaluation.action === 'notify'))) {
+      if (sentryLostTimers.has(cam.id)) clearTimeout(sentryLostTimers.get(cam.id));
+      const t = setTimeout(() => {
+        sentryLostTimers.delete(cam.id);
+        startSentrySearch({
+          camera: cam,
+          targetLabel: label,
+          reason: 'target_lost_during_alert',
+          sendPtzFn: sendPtzCommand,
+          broadcastSse
+        });
+      }, sentryCfg.lostAfterSec * 1000);
+      t.unref?.();
+      sentryLostTimers.set(cam.id, t);
+    }
+  } catch (err) {
+    console.warn('Sentry search arm skipped:', err.message);
+  }
+
+  return { event, evaluation, verification, lightingResult, audioResult, deterrentResult, ptzResult };
 }
 
 // ---------- API Router ----------
@@ -785,6 +875,17 @@ async function handleApi(req, res, url) {
       if (body.slideshow.detectHoldSec !== undefined) {
         config.slideshow.detectHoldSec = Math.max(5, Math.min(300, Number(body.slideshow.detectHoldSec) || 20));
       }
+      if (body.slideshow.fastPrewarm !== undefined) config.slideshow.fastPrewarm = Boolean(body.slideshow.fastPrewarm);
+      if (body.slideshow.waitForFirstFrame !== undefined) config.slideshow.waitForFirstFrame = Boolean(body.slideshow.waitForFirstFrame);
+      if (body.slideshow.prewarmLeadSec !== undefined) {
+        config.slideshow.prewarmLeadSec = Math.max(4, Math.min(25, Number(body.slideshow.prewarmLeadSec) || 9));
+      }
+      if (body.slideshow.warmStandbySec !== undefined) {
+        config.slideshow.warmStandbySec = Math.max(4, Math.min(45, Number(body.slideshow.warmStandbySec) || 18));
+      }
+      if (body.slideshow.maxWaitLoadSec !== undefined) {
+        config.slideshow.maxWaitLoadSec = Math.max(10, Math.min(60, Number(body.slideshow.maxWaitLoadSec) || 30));
+      }
       if (body.slideshow.defaultDurationSec !== undefined) {
         const dur = Math.max(3, Math.min(180, Number(body.slideshow.defaultDurationSec) || 12));
         config.slideshow.defaultDurationSec = dur;
@@ -852,6 +953,17 @@ async function handleApi(req, res, url) {
       }
       if (body.slideshow.detectHoldSec !== undefined) {
         config.slideshow.detectHoldSec = Math.max(5, Math.min(300, Number(body.slideshow.detectHoldSec) || 20));
+      }
+      if (body.slideshow.fastPrewarm !== undefined) config.slideshow.fastPrewarm = Boolean(body.slideshow.fastPrewarm);
+      if (body.slideshow.waitForFirstFrame !== undefined) config.slideshow.waitForFirstFrame = Boolean(body.slideshow.waitForFirstFrame);
+      if (body.slideshow.prewarmLeadSec !== undefined) {
+        config.slideshow.prewarmLeadSec = Math.max(4, Math.min(25, Number(body.slideshow.prewarmLeadSec) || 9));
+      }
+      if (body.slideshow.warmStandbySec !== undefined) {
+        config.slideshow.warmStandbySec = Math.max(4, Math.min(45, Number(body.slideshow.warmStandbySec) || 18));
+      }
+      if (body.slideshow.maxWaitLoadSec !== undefined) {
+        config.slideshow.maxWaitLoadSec = Math.max(10, Math.min(60, Number(body.slideshow.maxWaitLoadSec) || 30));
       }
       if (body.slideshow.defaultDurationSec !== undefined) {
         const dur = Math.max(3, Math.min(180, Number(body.slideshow.defaultDurationSec) || 12));
@@ -1715,6 +1827,11 @@ async function handleApi(req, res, url) {
     req, res, url, readJson, sendJson, broadcastSse, sendPtzCommand
   });
   if (v8Handled !== false) return;
+
+  const v9Handled = await handleV9Routes({
+    req, res, url, readJson, sendJson, broadcastSse, sendPtzCommand, getGo2RtcStatus
+  });
+  if (v9Handled !== false) return;
 
   return sendJson(res, 404, { error: `Unknown endpoint: ${method} ${pathname}` });
 }

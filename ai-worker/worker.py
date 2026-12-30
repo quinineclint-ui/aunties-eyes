@@ -37,7 +37,7 @@ IDENTITIES_PATH = DATA_DIR / "identities.json"
 IDENTITIES_DIR = DATA_DIR / "identities"
 POLL_INTERVAL_SEC = float(os.getenv("POLL_INTERVAL_SEC", "1.5"))
 MOTION_THRESHOLD = float(os.getenv("MOTION_THRESHOLD", "0.025"))
-MIN_CONFIDENCE = float(os.getenv("MIN_CONFIDENCE", "0.45"))
+MIN_CONFIDENCE = float(os.getenv("MIN_CONFIDENCE", "0.58"))
 MATCH_THRESHOLD_FACE = float(os.getenv("MATCH_THRESHOLD_FACE", "0.42"))
 MATCH_THRESHOLD_REID = float(os.getenv("MATCH_THRESHOLD_REID", "0.78"))
 COOLDOWN_SEC = float(os.getenv("COOLDOWN_SEC", "12"))
@@ -321,14 +321,13 @@ last_map_push: dict[tuple[str, str], float] = {}
 MAP_UPDATE_SEC = float(os.getenv("MAP_UPDATE_SEC", "1.0"))
 
 
-def has_motion(cam_id: str, img: Image.Image) -> bool:
+def measure_motion(cam_id: str, img: Image.Image) -> float:
     thumb = np.asarray(img.convert("L").resize((160, 90)), dtype=np.float32) / 255.0
     previous = prev_gray.get(cam_id)
     prev_gray[cam_id] = thumb
     if previous is None:
-        return True
-    diff = float(np.mean(np.abs(thumb - previous)))
-    return diff >= MOTION_THRESHOLD
+        return 0.05
+    return float(np.mean(np.abs(thumb - previous)))
 
 
 async def poll_loop(stop_event: asyncio.Event) -> None:
@@ -352,18 +351,27 @@ async def poll_loop(stop_event: asyncio.Event) -> None:
                             if frame_res.status_code != 200:
                                 continue
                             img = Image.open(io.BytesIO(frame_res.content)).convert("RGB")
-                            if not all_live and not has_motion(cam["id"], img):
+                            # Always measure real motion (breaks the all_live feedback loop on static mailboxes/bushes!)
+                            motion_score = measure_motion(cam["id"], img)
+                            if motion_score < MOTION_THRESHOLD:
                                 continue
                             for det in engine.analyze(img):
                                 key = (cam["id"], det.get("identityId") or det["category"])
                                 now = time.monotonic()
-                                # Smooth map tracking updates every MAP_UPDATE_SEC while full alerts obey COOLDOWN_SEC
-                                if now - last_alert.get(key, 0.0) >= COOLDOWN_SEC:
+                                # Send verification frames up to every 2.0s during active motion so server verifier builds multi-frame consensus
+                                verify_interval = 2.0 if all_live else 2.5
+                                if now - last_alert.get(key, 0.0) >= verify_interval:
                                     last_alert[key] = now
                                     last_map_push[key] = now
                                     await client.post(
                                         f"{ESEEVIEW_URL}/api/detections",
-                                        json={**det, "cameraId": cam["id"], "cameraName": cam["name"]},
+                                        json={
+                                            **det,
+                                            "cameraId": cam["id"],
+                                            "cameraName": cam["name"],
+                                            "source": "python_yolo",
+                                            "motionScore": round(motion_score, 4),
+                                        },
                                     )
                                 elif now - last_map_push.get(key, 0.0) >= MAP_UPDATE_SEC:
                                     last_map_push[key] = now

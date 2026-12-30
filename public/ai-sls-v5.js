@@ -192,7 +192,7 @@
       if (!mw || !mh) continue;
       let preds = [];
       try {
-        preds = await v5.cocoModel.detect(media, 6, 0.48);
+        preds = await v5.cocoModel.detect(media, 6, 0.58);
       } catch {
         continue;
       }
@@ -243,8 +243,8 @@
             }
           }).catch(() => {});
         }
-        // Full alert/event (triggers All-4 Live & Rotation Pause) obeys 12s cooldown (skip in Demo mode)
-        if (!isDemo && now - (v5.lastAlertByKey.get(key) || 0) >= 12000) {
+        // Send verification frame every ~2.5s so server verifier checks multi-frame persistence, motion & FP memory (skip in Demo mode)
+        if (!isDemo && now - (v5.lastAlertByKey.get(key) || 0) >= 2500) {
           v5.lastAlertByKey.set(key, now);
           api('/api/detections', {
             method: 'POST',
@@ -254,6 +254,7 @@
               label: `Detected ${p.class}`,
               confidence: Number(p.score.toFixed(3)),
               bbox,
+              source: 'browser_coco',
               trackId: `live_${category}`
             }
           }).catch(() => {});
