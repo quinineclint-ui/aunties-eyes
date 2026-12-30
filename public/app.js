@@ -49,7 +49,8 @@
       prewarmLeadSec: 9,
       warmStandbySec: 18,
       maxWaitLoadSec: 30,
-      autoHdOnDetect: true
+      autoHdOnDetect: true,
+      batteryAwareRotation: true
     },
     notifications: { soundEnabled: true, webhookUrl: '', webhookFormat: 'json', aiWorkerUrl: 'http://127.0.0.1:8000' },
     nvr: { host: '', port: 554, httpPort: 80, bubblePort: 34567, username: 'admin', hasPassword: false, protocol: 'rtsp', channels: 4 },
@@ -237,17 +238,46 @@
     state.lastInteractAt = Date.now();
   }
 
+  // ---------- Battery-Aware Rotation Throttle ----------
+  function computeBatteryThrottle(cam, allCams = null) {
+    const pct = (cam && cam.batteryPct !== null && cam.batteryPct !== undefined && cam.batteryPct !== '')
+      ? Math.max(0, Math.min(100, Number(cam.batteryPct)))
+      : null;
+    if (pct === null || !Number.isFinite(pct)) {
+      return { pct: null, level: 'unknown', icon: '', freqMult: 1, durMult: 1, skipPrewarm: false, reason: 'Click to enter battery %' };
+    }
+    if (state.slideshow.batteryAwareRotation === false) {
+      return { pct, level: 'normal', icon: '', freqMult: 1, durMult: 1, skipPrewarm: false, reason: `Battery ${pct}% (throttling off)` };
+    }
+    const pool = (allCams || enabledCameras()).map((c) => c.batteryPct).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const maxPct = pool.length ? Math.max(...pool) : pct;
+    const drop = Math.max(0, maxPct - pct);
+    if (pct < 15) {
+      return { pct, level: 'critical', icon: '🐢', freqMult: 4, durMult: 0.4, skipPrewarm: true, reason: `Critical ${pct}% — every 4th cycle, -60% time, pre-warm skipped` };
+    }
+    if (drop >= 30 || pct < 30) {
+      return { pct, level: 'low', icon: '🐢', freqMult: 3, durMult: 0.55, skipPrewarm: true, reason: `Low (${pct}% vs ${maxPct}% best) — every 3rd cycle, -45% time, pre-warm skipped` };
+    }
+    if (drop >= 15 || pct < 50) {
+      return { pct, level: 'conserving', icon: '🍃', freqMult: 2, durMult: 0.75, skipPrewarm: false, reason: `Saving (${pct}% vs ${maxPct}% best) — every 2nd cycle, -25% time` };
+    }
+    return { pct, level: 'normal', icon: '', freqMult: 1, durMult: 1, skipPrewarm: false, reason: `Battery ${pct}% (normal rotation)` };
+  }
+
   // ---------- Weighted Slideshow Rotation ----------
   function buildRotationQueue(cams, maxSteps = 24) {
     const eligible = cams.filter((c) => cameraRotation(c).enabled);
     if (eligible.length === 0) return cams.slice(0, 1);
     const queue = [];
-    for (let cycle = 1; queue.length < maxSteps && cycle <= 12; cycle += 1) {
+    for (let cycle = 1; queue.length < maxSteps && cycle <= 16; cycle += 1) {
       let added = false;
       for (const cam of eligible) {
         const rot = cameraRotation(cam);
-        if ((cycle - 1) % rot.frequency === 0) {
-          queue.push({ id: cam.id, name: cam.name, durationSec: rot.durationSec });
+        const bt = computeBatteryThrottle(cam, eligible);
+        const effFreq = Math.max(1, rot.frequency * bt.freqMult);
+        const effDur = Math.max(4, Math.round(rot.durationSec * bt.durMult));
+        if ((cycle - 1) % effFreq === 0) {
+          queue.push({ id: cam.id, name: cam.name, durationSec: effDur, throttled: bt.freqMult > 1 });
           added = true;
           if (queue.length >= maxSteps) break;
         }
@@ -259,7 +289,9 @@
 
   function syncCurrentRotationDuration() {
     const cam = getCameraById(state.selectedCameraId);
-    const sec = cam ? cameraRotation(cam).durationSec : (state.slideshow.defaultDurationSec || 12);
+    const baseSec = cam ? cameraRotation(cam).durationSec : (state.slideshow.defaultDurationSec || 12);
+    const bt = cam ? computeBatteryThrottle(cam) : { durMult: 1 };
+    const sec = Math.max(4, Math.round(baseSec * bt.durMult));
     state.rotationDurationMs = sec * 1000;
     state.rotationElapsedMs = 0;
     updateRotationProgressUi();
@@ -358,14 +390,17 @@
         const leadMs = Math.max(4, Math.min(25, Number(state.slideshow.prewarmLeadSec) || 9)) * 1000;
         if (remainMs <= leadMs && remainMs > 400) {
           const upcoming = peekNextRotationCamera();
+          const upCam = upcoming ? getCameraById(upcoming.id) : null;
           if (upcoming && upcoming.id !== state.selectedCameraId && state.rotationPrewarmedCamId !== upcoming.id) {
             state.rotationPrewarmedCamId = upcoming.id;
-            const warmStream = cameraQuality(upcoming) === 'sub' ? 1 : 0;
-            fetch('/api/fastload/warmup', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ cameraId: upcoming.id, stream: warmStream, holdSec: Math.round(leadMs / 1000) + 8 })
-            }).catch(() => {});
+            if (!upCam || !computeBatteryThrottle(upCam).skipPrewarm) {
+              const warmStream = cameraQuality(upcoming) === 'sub' ? 1 : 0;
+              fetch('/api/fastload/warmup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cameraId: upcoming.id, stream: warmStream, holdSec: Math.round(leadMs / 1000) + 8 })
+              }).catch(() => {});
+            }
           }
         }
       }
@@ -666,6 +701,25 @@
     $('#btn-patrol').classList.toggle('active', state.rotationPlaying);
     $('#patrol-icon').textContent = state.rotationPlaying ? '⏸' : '▶';
     $('#patrol-btn-label').textContent = state.rotationPlaying ? 'Pause' : 'Rotate';
+    const battBadge = $('#patrol-batt-badge');
+    if (battBadge) {
+      const cams = enabledCameras();
+      const throttled = cams
+        .map((c) => ({ cam: c, bt: computeBatteryThrottle(c, cams) }))
+        .filter((x) => x.bt.freqMult > 1);
+      if (throttled.length > 0) {
+        const worst = throttled.some((x) => x.bt.level === 'critical')
+          ? 'critical'
+          : (throttled.some((x) => x.bt.level === 'low') ? 'low' : 'conserving');
+        const icon = worst === 'conserving' ? '🍃' : '🐢';
+        battBadge.hidden = false;
+        battBadge.className = `batt-rot-badge ${worst}`;
+        battBadge.textContent = `${icon} ${throttled.length} Saving`;
+        battBadge.title = throttled.map((x) => `${x.cam.name}: ${x.bt.reason}`).join('\n');
+      } else {
+        battBadge.hidden = true;
+      }
+    }
     $('#btn-tag-region').classList.toggle('active', state.tagDrawMode);
     $('#btn-tag-region').textContent = state.tagDrawMode ? 'Drawing… (Esc)' : 'Tag region';
   }
@@ -742,6 +796,7 @@
   function createCameraTile(cam, isMainFocus = false) {
     const quality = cameraQuality(cam);
     const night = cameraNight(cam);
+    const bt = computeBatteryThrottle(cam);
     const tile = document.createElement('article');
     tile.className = `cam-tile${night ? ' night-vision' : ''}${state.mode === 'demo' ? ' demo-breathing' : ''}${cam.id === state.selectedCameraId ? ' selected' : ''}`;
     tile.dataset.camId = cam.id;
@@ -755,6 +810,7 @@
           <span class="cam-ch">CH${Number(cam.channel) + 1}</span>
         </div>
         <div class="cam-osd-right">
+          <button type="button" class="batt-chip ${bt.level}" data-act="battery" title="${escapeHtml(bt.reason)} — click to update %">🔋${bt.pct !== null ? ` ${bt.pct}%` : ' --'}${bt.icon ? ` ${bt.icon}` : ''}</button>
           <span class="osd-rec"><span class="rec-dot"></span>REC</span>
           <span class="osd-pill"${isCamHdBoosted(cam.id) && quality === 'main' ? ' style="background:rgba(245,158,11,0.28);border-color:#f59e0b;color:#fde68a"' : ''}>${quality === 'main' ? (isCamHdBoosted(cam.id) ? 'HD·DET' : 'HD') : 'SD'}</span>
           <span class="osd-clock" data-clock></span>
@@ -892,6 +948,25 @@
       }
       e.stopPropagation();
       const act = btn.dataset.act;
+      if (act === 'battery') {
+        const cur = (cam.batteryPct !== null && cam.batteryPct !== undefined) ? String(cam.batteryPct) : '';
+        const raw = prompt(`Set ${cam.name} battery % (0–100, or blank to clear).\nLower-battery cameras automatically appear less often during rotation!`, cur);
+        if (raw === null) return;
+        const clean = raw.trim();
+        const val = clean === '' ? null : Math.max(0, Math.min(100, Math.round(Number(clean))));
+        if (clean !== '' && !Number.isFinite(val)) return toast('Enter a number between 0 and 100', 'error');
+        api(`/api/cameras/${encodeURIComponent(cam.id)}/battery`, { method: 'POST', body: { batteryPct: val, source: 'manual' } })
+          .then((res) => {
+            cam.batteryPct = res.batteryPct;
+            cam.batteryUpdatedAt = res.batteryUpdatedAt;
+            renderHeader();
+            renderLiveGrid();
+            const bt = computeBatteryThrottle(cam);
+            toast(val === null ? `${cam.name}: battery cleared` : `${cam.name}: ${val}% (${bt.freqMult > 1 ? `rotation throttled 1/${bt.freqMult}` : 'normal rotation'})`);
+          })
+          .catch((err) => toast(err.message, 'error'));
+        return;
+      }
       if (act === 'focus') {
         state.selectedCameraId = cam.id;
         state.layout = (state.layout === 'focus' || state.layout === '1x1') ? '2x2' : 'focus';
@@ -1678,6 +1753,18 @@
     const es = new EventSource('/api/stream/events');
     es.addEventListener('detection', (e) => {
       try { handleIncomingDetection(JSON.parse(e.data)); } catch { /* ignore */ }
+    });
+    es.addEventListener('camera_battery', (e) => {
+      try {
+        const d = JSON.parse(e.data);
+        const cam = getCameraById(d?.cameraId);
+        if (cam) {
+          cam.batteryPct = d.batteryPct;
+          cam.batteryUpdatedAt = d.batteryUpdatedAt;
+          renderHeader();
+          if (state.view === 'live') renderLiveGrid();
+        }
+      } catch { /* ignore */ }
     });
     es.addEventListener('lighting', (e) => {
       try {

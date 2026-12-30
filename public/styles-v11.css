@@ -177,3 +177,57 @@
   object-fit: cover;
   background: #0f172a;
 }
+
+/* Battery-aware rotation indicators (tile chip beside battery + badge beside Rotate toggle) */
+.batt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-family: "JetBrains Mono", monospace;
+  line-height: 1.3;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.batt-chip:hover { border-color: #38bdf8; }
+.batt-chip.normal { border-color: rgba(34, 197, 94, 0.42); color: #86efac; background: rgba(20, 83, 45, 0.42); }
+.batt-chip.conserving { border-color: rgba(234, 179, 8, 0.55); color: #fef08a; background: rgba(113, 63, 18, 0.48); }
+.batt-chip.low { border-color: rgba(249, 115, 22, 0.68); color: #fed7aa; background: rgba(124, 45, 18, 0.58); }
+.batt-chip.critical {
+  border-color: #ef4444;
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.78);
+  animation: v9Pulse 1.2s ease-in-out infinite;
+}
+
+.batt-rot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  white-space: nowrap;
+  cursor: help;
+}
+.batt-rot-badge.low {
+  border-color: rgba(249, 115, 22, 0.72);
+  background: rgba(249, 115, 22, 0.22);
+  color: #fed7aa;
+}
+.batt-rot-badge.critical {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.28);
+  color: #fecaca;
+}
+.batt-rot-badge[hidden] { display: none !important; }

@@ -63,6 +63,7 @@ const { handleV8Routes } = require('./lib/routes-v8');
 const { loadSentryConfig, startSentrySearch, stopAllSentrySearches, notifyTargetReacquired } = require('./lib/sentry-search');
 const { verifyDetection } = require('./lib/verifier');
 const { handleV9Routes } = require('./lib/routes-v9');
+const { handleV10Routes } = require('./lib/routes-v10');
 const { probeKp2pHello, checkFfmpeg, sendControlCommand, shutdownAll: shutdownKp2p } = require('./lib/kp2p-bridge');
 
 // Lost-target Sentry Search timers keyed by cameraId
@@ -408,7 +409,8 @@ function buildPublicState(config, go2rtcStatus, aiStatus) {
       prewarmLeadSec: Math.max(4, Math.min(25, Number(config.slideshow?.prewarmLeadSec) || 9)),
       warmStandbySec: Math.max(4, Math.min(45, Number(config.slideshow?.warmStandbySec) || 18)),
       maxWaitLoadSec: Math.max(10, Math.min(60, Number(config.slideshow?.maxWaitLoadSec) || 30)),
-      autoHdOnDetect: config.slideshow?.autoHdOnDetect !== false
+      autoHdOnDetect: config.slideshow?.autoHdOnDetect !== false,
+      batteryAwareRotation: config.slideshow?.batteryAwareRotation !== false
     },
     notifications: {
       soundEnabled: config.notifications?.soundEnabled !== false,
@@ -888,6 +890,7 @@ async function handleApi(req, res, url) {
         config.slideshow.maxWaitLoadSec = Math.max(10, Math.min(60, Number(body.slideshow.maxWaitLoadSec) || 30));
       }
       if (body.slideshow.autoHdOnDetect !== undefined) config.slideshow.autoHdOnDetect = Boolean(body.slideshow.autoHdOnDetect);
+      if (body.slideshow.batteryAwareRotation !== undefined) config.slideshow.batteryAwareRotation = Boolean(body.slideshow.batteryAwareRotation);
       if (body.slideshow.defaultDurationSec !== undefined) {
         const dur = Math.max(3, Math.min(180, Number(body.slideshow.defaultDurationSec) || 12));
         config.slideshow.defaultDurationSec = dur;
@@ -968,6 +971,7 @@ async function handleApi(req, res, url) {
         config.slideshow.maxWaitLoadSec = Math.max(10, Math.min(60, Number(body.slideshow.maxWaitLoadSec) || 30));
       }
       if (body.slideshow.autoHdOnDetect !== undefined) config.slideshow.autoHdOnDetect = Boolean(body.slideshow.autoHdOnDetect);
+      if (body.slideshow.batteryAwareRotation !== undefined) config.slideshow.batteryAwareRotation = Boolean(body.slideshow.batteryAwareRotation);
       if (body.slideshow.defaultDurationSec !== undefined) {
         const dur = Math.max(3, Math.min(180, Number(body.slideshow.defaultDurationSec) || 12));
         config.slideshow.defaultDurationSec = dur;
@@ -1662,6 +1666,18 @@ async function handleApi(req, res, url) {
       if (body.audioEnabled !== undefined) cam.audioEnabled = Boolean(body.audioEnabled);
       if (body.nightVision !== undefined) cam.nightVision = Boolean(body.nightVision);
       if (body.preferredQuality === 'main' || body.preferredQuality === 'sub') cam.preferredQuality = body.preferredQuality;
+      if (body.batteryPct !== undefined) {
+        if (body.batteryPct === null || body.batteryPct === '') {
+          cam.batteryPct = null;
+          cam.batteryUpdatedAt = new Date().toISOString();
+        } else {
+          const pct = Math.max(0, Math.min(100, Math.round(Number(body.batteryPct))));
+          if (Number.isFinite(pct)) {
+            cam.batteryPct = pct;
+            cam.batteryUpdatedAt = new Date().toISOString();
+          }
+        }
+      }
       if (body.rotation && typeof body.rotation === 'object') {
         cam.rotation = {
           enabled: body.rotation.enabled !== false,
@@ -1835,6 +1851,11 @@ async function handleApi(req, res, url) {
     req, res, url, readJson, sendJson, broadcastSse, sendPtzCommand, getGo2RtcStatus
   });
   if (v9Handled !== false) return;
+
+  const v10Handled = await handleV10Routes({
+    req, res, url, readJson, sendJson, broadcastSse
+  });
+  if (v10Handled !== false) return;
 
   return sendJson(res, 404, { error: `Unknown endpoint: ${method} ${pathname}` });
 }

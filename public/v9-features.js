@@ -291,6 +291,7 @@
           <label class="check-item"><input type="checkbox" id="fl-prewarm"${flData.fastPrewarm !== false ? ' checked' : ''} /> <strong>Lookahead Pre-Warm</strong> (wake next camera early)</label>
           <label class="check-item"><input type="checkbox" id="fl-wait"${flData.waitForFirstFrame !== false ? ' checked' : ''} /> <strong>Wait for First Frame</strong> before countdown</label>
           <label class="check-item" style="grid-column:1/-1"><input type="checkbox" id="fl-autohd"${flData.autoHdOnDetect !== false ? ' checked' : ''} /> <strong>Stay in SD until detection</strong> — switch <em>only</em> the detecting camera to HD while co-viewed cameras stay in SD</label>
+          <label class="check-item" style="grid-column:1/-1"><input type="checkbox" id="fl-batt"${flData.batteryAwareRotation !== false ? ' checked' : ''} /> <strong>Battery-Aware Rotation</strong> — lower-battery cameras appear less often (1/2×–1/4×), get shorter dwell time &amp; skip pre-warm</label>
           <label class="field"><span>Pre-Warm Lead Time (sec)</span><input id="fl-lead" type="number" min="4" max="25" value="${esc(flData.prewarmLeadSec || 9)}" /></label>
           <label class="field"><span>Warm Standby Grace (sec)</span><input id="fl-standby" type="number" min="4" max="45" value="${esc(flData.warmStandbySec || 18)}" /></label>
           <label class="field"><span>Max Offline Wait Skip (sec)</span><input id="fl-maxwait" type="number" min="10" max="60" value="${esc(flData.maxWaitLoadSec || 30)}" /></label>
@@ -340,6 +341,7 @@
     $('#fl-save', body).onclick = async () => {
       try {
         const autoHdOnDetect = $('#fl-autohd', body).checked;
+        const batteryAwareRotation = $('#fl-batt', body).checked;
         await api('/api/settings', {
           method: 'PUT',
           body: {
@@ -349,7 +351,8 @@
               prewarmLeadSec: Number($('#fl-lead', body).value) || 9,
               warmStandbySec: Number($('#fl-standby', body).value) || 18,
               maxWaitLoadSec: Number($('#fl-maxwait', body).value) || 30,
-              autoHdOnDetect
+              autoHdOnDetect,
+              batteryAwareRotation
             }
           }
         });
@@ -361,8 +364,9 @@
           st.slideshow.warmStandbySec = Number($('#fl-standby', body).value) || 18;
           st.slideshow.maxWaitLoadSec = Number($('#fl-maxwait', body).value) || 30;
           st.slideshow.autoHdOnDetect = autoHdOnDetect;
+          st.slideshow.batteryAwareRotation = batteryAwareRotation;
         }
-        toast('Saved Fast-Load & SD→HD settings');
+        toast('Saved Fast-Load, SD→HD & Battery Rotation settings');
       } catch (err) { toast(err.message, 'error'); }
     };
 
