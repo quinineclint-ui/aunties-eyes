@@ -1,8 +1,9 @@
 param(
-  [ValidateSet("start", "stop", "restart", "update", "cleanup", "setup-ai")]
+  [ValidateSet("install", "start", "stop", "restart", "update", "cleanup", "setup-ai")]
   [string]$Action = "start",
   [string]$ZipPath = "",
-  [switch]$Here
+  [switch]$Here,
+  [switch]$IncludeAI
 )
 
 $ErrorActionPreference = "Stop"
@@ -340,7 +341,7 @@ function Invoke-Cleanup {
   }
 
   # 2. Remove obsolete/unneeded files inside app folder (NEVER touches user data\)
-  foreach ($oldRel in @("start.bat", "go2rtc_win64.zip", "ai-worker\__pycache__")) {
+  foreach ($oldRel in @("start.bat", "INSTALL-AND-START.bat", "INSTALL-ONLINE.bat", "INSTALL-AI-WORKER.bat", "STOP.bat", "UPDATE.bat", "go2rtc_win64.zip", "ai-worker\__pycache__")) {
     & $safeRemove (Join-Path $AppDir $oldRel)
   }
   if (Test-Path (Join-Path $AppDir "go2rtc.exe")) {
@@ -390,17 +391,22 @@ function Install-Shortcuts {
       if (Test-Path $oldPath) { Remove-Item -Path $oldPath -Force -ErrorAction SilentlyContinue }
     }
 
+    $psExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    $scriptPath = Join-Path $AppDir "setup-windows.ps1"
     $specs = @(
-      @{ Name = "Start Auntie's Eyes.lnk"; Target = (Join-Path $AppDir "INSTALL-AND-START.bat"); Desc = "Start Auntie's Eyes Security Viewer"; Icon = "$env:SystemRoot\System32\shell32.dll,15"; Win = 7 },
-      @{ Name = "Stop Auntie's Eyes.lnk";  Target = (Join-Path $AppDir "STOP.bat");              Desc = "Stop Auntie's Eyes & go2rtc";         Icon = "$env:SystemRoot\System32\shell32.dll,27"; Win = 7 },
-      @{ Name = "Update Auntie's Eyes.lnk";Target = (Join-Path $AppDir "UPDATE.bat");            Desc = "Update Auntie's Eyes automatically";  Icon = "$env:SystemRoot\System32\shell32.dll,238"; Win = 1 }
+      @{ Name = "Start Auntie's Eyes.lnk";  Args = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Action start";    Desc = "Start Auntie's Eyes Security Viewer"; Icon = "$env:SystemRoot\System32\shell32.dll,15";  Win = 7; OnDesktop = $true },
+      @{ Name = "Stop Auntie's Eyes.lnk";   Args = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Action stop";     Desc = "Stop Auntie's Eyes & go2rtc";         Icon = "$env:SystemRoot\System32\shell32.dll,27";  Win = 7; OnDesktop = $true },
+      @{ Name = "Update Auntie's Eyes.lnk"; Args = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Action update";   Desc = "Update Auntie's Eyes automatically";  Icon = "$env:SystemRoot\System32\shell32.dll,238"; Win = 1; OnDesktop = $true },
+      @{ Name = "Setup Python AI.lnk";      Args = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Action setup-ai"; Desc = "Install optional YOLOv8 AI Worker";   Icon = "$env:SystemRoot\System32\shell32.dll,22";  Win = 1; OnDesktop = $false }
     )
 
-    foreach ($dir in @($desktop, $startMenu)) {
-      if (-not $dir -or -not (Test-Path $dir)) { continue }
-      foreach ($s in $specs) {
+    foreach ($s in $specs) {
+      $dirs = if ($s.OnDesktop) { @($desktop, $startMenu) } else { @($startMenu) }
+      foreach ($dir in $dirs) {
+        if (-not $dir -or -not (Test-Path $dir)) { continue }
         $lnk = $ws.CreateShortcut((Join-Path $dir $s.Name))
-        $lnk.TargetPath = $s.Target
+        $lnk.TargetPath = $psExe
+        $lnk.Arguments = $s.Args
         $lnk.WorkingDirectory = $AppDir
         $lnk.Description = $s.Desc
         $lnk.IconLocation = $s.Icon
@@ -472,7 +478,10 @@ function Invoke-AutoInstallAndLaunch {
 
   $env:AUNTIE_NO_RELOCATE = "1"
   $targetScript = Join-Path $InstallDir "setup-windows.ps1"
-  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $targetScript -Action start
+  $nextAction = if ($Action -eq "install") { "install" } else { "start" }
+  $nextArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $targetScript, "-Action", $nextAction)
+  if ($IncludeAI) { $nextArgs += "-IncludeAI" }
+  & powershell.exe @nextArgs
 }
 
 function Apply-UpdateZip([string]$ZipFile, [string]$Stamp = "") {
@@ -679,8 +688,28 @@ function Start-EseeView {
   $nodeProc = Start-Process -FilePath $nodeExe -ArgumentList "server.js" -WorkingDirectory $AppDir -WindowStyle Minimized -PassThru
   $nodeProc.Id | Set-Content (Join-Path $DataDir "eseeview.pid")
 
-  # Optional: auto-start Local Python AI Worker if installed via INSTALL-AI-WORKER.bat
+  # Optional: during full install (-Action install), offer/install Local Python AI Worker right inside the one installer
   $aiPy = Join-Path $AppDir "ai-worker\.venv\Scripts\python.exe"
+  if (($Action -eq "install" -or $IncludeAI) -and -not (Test-Path $aiPy)) {
+    $wantAi = [bool]$IncludeAI
+    if (-not $wantAi) {
+      Write-Host ""
+      Write-Host "Optional: Local Python YOLOv8 AI Worker adds heavier on-PC object detection (browser AI already works!)." -ForegroundColor Cyan
+      try {
+        & cmd.exe /c "choice /C YN /T 10 /D N /M `"Install Local Python AI Worker now (takes ~2-4 min)?`""
+        if ($LASTEXITCODE -eq 1) { $wantAi = $true }
+      } catch { }
+    }
+    if ($wantAi) {
+      try {
+        Install-AiWorker
+      } catch {
+        Write-Host "Note: Optional Python AI Worker skipped ($($_.Exception.Message)). Continuing launch..." -ForegroundColor DarkYellow
+      }
+    }
+  }
+
+  # Optional: auto-start Local Python AI Worker if installed
   if (Test-Path $aiPy) {
     $env:ESEEVIEW_URL = "http://127.0.0.1:3000"
     $env:DATA_DIR = $DataDir
@@ -705,7 +734,7 @@ function Start-EseeView {
   Write-Host "  * Stop anytime: click the red Power button in Auntie's Eyes OR your Desktop 'Stop Auntie's Eyes' icon." -ForegroundColor Gray
   Write-Host "  * Future updates: happen automatically every time you click 'Start Auntie's Eyes'!" -ForegroundColor Gray
   if (-not (Test-Path $aiPy)) {
-    Write-Host "  * Optional Python YOLOv8 AI: double-click INSTALL-AI-WORKER.bat anytime (browser AI works without it!)." -ForegroundColor Gray
+    Write-Host "  * Optional Python YOLOv8 AI: run INSTALL-AUNTIES-EYES.bat (or Start Menu -> Auntie's Eyes -> Setup Python AI)." -ForegroundColor Gray
   }
   Start-Sleep -Seconds 2
 }
@@ -777,7 +806,7 @@ function Install-AiWorker {
       $pyExe = Find-Python
     }
     if (-not $pyExe) {
-      throw "Please install Python 3.11 or 3.12 from python.org, then run INSTALL-AI-WORKER.bat again."
+      throw "Please install Python 3.11 or 3.12 from python.org, then run INSTALL-AUNTIES-EYES.bat again."
     }
   }
   Write-Host "Python ready: $pyExe" -ForegroundColor Green
@@ -807,6 +836,7 @@ function Install-AiWorker {
 }
 
 switch ($Action) {
+  "install"  { Start-EseeView }
   "stop"     { Stop-EseeView }
   "cleanup"  { Invoke-Cleanup }
   "update"   { Invoke-Update }

@@ -94,7 +94,7 @@ try {
   Write-Host "Running automatic setup, data migration & launch..." -ForegroundColor Green
   $env:AUNTIE_NO_RELOCATE = "1"
   $env:AUNTIE_SKIP_UPDATE = "1"
-  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "setup-windows.ps1") -Action start
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "setup-windows.ps1") -Action install
 } finally {
   if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue }
   if (Test-Path $tempExtract) { Remove-Item -Path $tempExtract -Recurse -Force -ErrorAction SilentlyContinue }

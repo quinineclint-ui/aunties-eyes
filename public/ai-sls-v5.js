@@ -164,7 +164,7 @@
       toast('Browser Live AI ready — tracking people, pets & vehicles onto map!');
       return v5.cocoModel;
     } catch (err) {
-      toast(`Could not load browser AI model (offline?): ${err.message}. You can install local Python AI via INSTALL-AI-WORKER.bat.`, 'error');
+      toast(`Could not load browser AI model (offline?): ${err.message}. You can install local Python AI by re-running INSTALL-AUNTIES-EYES.bat (or Start Menu -> Auntie's Eyes -> Setup Python AI).`, 'error');
       v5.liveAiOn = false;
       localStorage.setItem('esee_live_ai', '0');
       return null;

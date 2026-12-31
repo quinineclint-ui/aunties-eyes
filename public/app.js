@@ -2473,7 +2473,7 @@
         box.className = `test-result ${res.streamPort?.ok ? 'ok' : 'warn'}`;
         box.innerHTML =
           `<div><strong>Port ${res.port} (${escapeHtml((res.protocol || '').toUpperCase())}):</strong> ${res.streamPort?.ok ? 'OK' : 'Unreachable'} (${res.streamPort?.latencyMs || 0} ms) — ${escapeHtml(res.streamPort?.detail || '')}</div>` +
-          (res.ffmpeg ? `<div><strong>ffmpeg:</strong> ${res.ffmpeg.available ? 'Ready' : 'Missing — run INSTALL-AND-START.bat to install'}</div>` : '') +
+          (res.ffmpeg ? `<div><strong>ffmpeg:</strong> ${res.ffmpeg.available ? 'Ready' : 'Missing — run INSTALL-AUNTIES-EYES.bat to install'}</div>` : '') +
           (res.protocol === 'kp2p' ? `<div><strong>Local password file:</strong> ${res.hasKp2pPassword ? 'Saved (data/kp2p.pass)' : 'Not saved yet — enter password above and click Apply'}</div>` : '') +
           (res.snapshot ? `<div><strong>Snapshot CGI:</strong> ${escapeHtml(res.snapshot.detail)}</div>` : '');
       } catch (err) { box.className = 'test-result warn'; box.textContent = err.message; }

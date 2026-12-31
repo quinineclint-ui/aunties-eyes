@@ -27,7 +27,7 @@ irm https://raw.githubusercontent.com/quinineclint-ui/aunties-eyes/main/setup-on
 ```
 It automatically installs to `%LOCALAPPDATA%\AuntiesEyes`, **finds and migrates your existing `data\` folder** (cameras, password, map, identities, soundboard, transcripts) and `go2rtc.exe`, cleans legacy `EseeView` shortcuts and temp files, installs `Node.js` / `go2rtc` / `ffmpeg` if missing, creates Desktop shortcuts (**Start / Stop / Update Auntie's Eyes**), and launches `http://localhost:3000`.
 
-*Prefer a zip?* Download the latest GitHub Release zip, extract anywhere, and double-click **`INSTALL-AND-START.bat`** — it runs the exact same automatic install and migration into `%LOCALAPPDATA%\AuntiesEyes`.
+*Prefer a single double-click file?* Download **`INSTALL-AUNTIES-EYES.bat`** (standalone or inside the release zip) and run it — it handles everything in one place (app install, automatic `data\` migration, Node/go2rtc/ffmpeg, optional Python YOLOv8 AI Worker, Desktop shortcuts, and launch).
 
 - **Auto-Update on Launch:** Every launch checks `releases/latest` (4s timeout) and installs any newer release automatically while keeping your `data\` folder, passwords, camera names, and map calibrations intact.
 

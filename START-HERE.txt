@@ -1,21 +1,23 @@
-=== Auntie's Eyes v8.1.1 for Windows (JA-D300 KP2P + Automatic Install & Update) ===
+=== Auntie's Eyes v8.2.0 for Windows (JA-D300 KP2P + One Unified Installer) ===
 
 Welcome, Nephew & Niece!
 
-ZERO-HASSLE INSTALL, AUTOMATIC DATA MIGRATION & AUTO-UPDATE:
-- One-line PowerShell install (no zip download, no extracting, no copy/paste!):
+ONE INSTALLER FOR EVERYTHING (NO COPY/PASTE, NO RENAMING):
+- Double-click:  INSTALL-AUNTIES-EYES.bat  (works standalone OR inside the zip!)
+- OR paste one line into PowerShell:
     irm https://raw.githubusercontent.com/quinineclint-ui/aunties-eyes/main/setup-online.ps1 | iex
-- OR from a downloaded zip:
-  1. Extract anywhere and double-click:  INSTALL-AND-START.bat
-  2. Auntie's Eyes automatically:
-     * Installs cleanly into %LOCALAPPDATA%\AuntiesEyes (no versioned folders!)
-     * Finds and copies your existing cameras, password, map & settings from
-       any older EseeView or Auntie's Eyes folder (via your Desktop shortcuts
-       and common folders) — zero manual copy/paste or renaming!
-     * Auto-installs Node.js LTS, go2rtc.exe, and ffmpeg if missing.
-     * Replaces legacy EseeView shortcuts with fresh Start / Stop / Update
-       shortcuts on Desktop & Start Menu, and cleans temp clutter.
-     * Opens http://localhost:3000 in your browser.
+
+Either one automatically:
+  * Installs cleanly into %LOCALAPPDATA%\AuntiesEyes (no versioned folders!)
+  * Finds and migrates your existing cameras, password, map & settings from
+    any older EseeView or Auntie's Eyes folder (old folder left untouched).
+  * Removes old duplicate .bat launchers, legacy EseeView shortcuts & temp clutter.
+  * Auto-installs Node.js LTS, go2rtc.exe, and ffmpeg if missing.
+  * Optionally installs Local Python YOLOv8 AI right in the same installer
+    (asks once with a 10-second auto-skip if not already installed).
+  * Creates Start / Stop / Update shortcuts on Desktop & Start Menu
+    (plus Setup Python AI in Start Menu -> Auntie's Eyes).
+  * Opens http://localhost:3000 in your browser.
 - Auto-Update on Launch:
   * Every time you click "Start Auntie's Eyes", it checks GitHub
     (quinineclint-ui/aunties-eyes) for a newer release and updates automatically
@@ -24,14 +26,20 @@ ZERO-HASSLE INSTALL, AUTOMATIC DATA MIGRATION & AUTO-UPDATE:
   * Click the red Power button inside Auntie's Eyes (top right), OR
   * Click the "Stop Auntie's Eyes" shortcut on your Desktop / Start Menu.
 
+NEW IN v8.2.0 (ONE UNIFIED INSTALLER):
+- Replaced 5 separate .bat launchers (INSTALL-AND-START, INSTALL-ONLINE,
+  INSTALL-AI-WORKER, STOP, UPDATE) with ONE single INSTALL-AUNTIES-EYES.bat.
+- Desktop & Start Menu shortcuts launch setup-windows.ps1 directly.
+- Optional Local Python YOLOv8 AI setup is now built right into the installer.
+
 NEW IN v8.1.0 (AUTOMATIC INSTALL & MIGRATION):
 - Automatic install into %LOCALAPPDATA%\AuntiesEyes whenever launched from
   Downloads or a versioned zip extract folder.
 - Automatic migration of existing data\ (password, camera names, map, identities,
   soundboard, transcripts) and go2rtc.exe from your previous EseeView /
   Auntie's Eyes install — your old folder stays untouched as a safety backup.
-- New one-line online PowerShell installer (setup-online.ps1 / INSTALL-ONLINE.bat).
-- Unified updater now supports both aunties-eyes*.zip and eseeview-windows*.zip
+- Pure 7-bit ASCII PowerShell scripts for rock-solid Windows PowerShell 5.1 support.
+- Unified updater handles both aunties-eyes*.zip and eseeview-windows*.zip
   and refuses to downgrade or self-overwrite.
 
 NEW IN v8.0.1 (ACCESSIBILITY & QUICK-TAP POLISH):
@@ -117,7 +125,7 @@ NEW IN v7.0.0:
   seasonal/time-aware bird flocks, and real-time nearby ADS-B aircraft
   (adsb.lol / OpenSky using your rough Lat/Lon — never fakes planes!).
 - Compass Rose + Live Sun, Shadow Ray & Accurate SVG Moon Phase Disc.
-- Real Python check in INSTALL-AI-WORKER.bat (ignores Windows Store stub).
+- Real Python check in INSTALL-AUNTIES-EYES.bat (ignores Windows Store stub).
 
 SECURITY NOTE:
 - Keep Auntie's Eyes on your home network (LAN/VPN) only. Do NOT port-forward
