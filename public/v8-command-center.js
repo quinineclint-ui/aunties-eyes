@@ -13,6 +13,17 @@
     { id: 'daylight', name: 'Daylight Crisp', bar: 'linear-gradient(90deg,#e2e8f0,#0284c7)' }
   ];
 
+  const PIN_DEFS = [
+    { id: 'soundboard', icon: '🎛️', label: 'Soundboard', title: 'Open Soundboard & Audio I/O', act: () => clickEl('#btn-v11-soundboard') },
+    { id: 'talkbox', icon: '📡', label: 'Talkbox', title: 'Open Talkbox & Comms', act: () => clickEl('#btn-talkbox') },
+    { id: 'lights', icon: '💡', label: 'Lights', title: 'Open Lights & Alert Scenes', act: () => clickEl('#btn-lights') },
+    { id: 'stop_alarms', icon: '🛑', label: 'Stop Alarms', title: 'Stop all alarms & restore lights', danger: true, act: () => { clickEl('#btn-alarm-stop-all'); clickEl('#btn-lights-restore'); showVoiceBanner('All alarms stopped & lights restored.', '🛑'); } },
+    { id: 'map', icon: '🗺️', label: 'Map', title: 'Toggle Property Map', act: () => clickEl('#btn-toggle-map') },
+    { id: 'sentry', icon: '🔍', label: 'Sentry', title: 'Open Sentry Search Mode', act: () => clickEl('#btn-v9-sentry') },
+    { id: 'recordings', icon: '⏺️', label: 'Recordings', title: 'Open Recordings', act: () => clickEl('#btn-v7-recordings') },
+    { id: 'verify_ai', icon: '🛡️', label: 'Verify AI', title: 'Open Verify AI & Fast-Load', act: () => clickEl('#btn-v9-verify') }
+  ];
+
   const DEFAULT_PREFS = {
     unifiedUi: true,
     theme: 'obsidian',
@@ -27,6 +38,9 @@
     autoHideSec: 8,
     autoPilot: true,
     voiceReply: true,
+    visualOnly: false,
+    touchLarge: false,
+    pinnedFavorites: ['soundboard', 'stop_alarms'],
     wakeWordEnabled: true,
     wakeWords: ['hey auntie', 'auntie', 'hey anti', 'anti']
   };
@@ -79,12 +93,12 @@
     b.innerHTML = `<span>${esc(icon)}</span><span>${esc(text)}</span>`;
     b.hidden = false;
     clearTimeout(state.bannerTimer);
-    state.bannerTimer = setTimeout(() => { b.hidden = true; }, 4200);
+    state.bannerTimer = setTimeout(() => { b.hidden = true; }, state.prefs.visualOnly ? 6500 : 4200);
     wakeChrome();
   }
 
   function speakAuntie(text) {
-    if (!state.prefs.voiceReply || !window.speechSynthesis) return;
+    if (state.prefs.visualOnly || !state.prefs.voiceReply || !window.speechSynthesis) return;
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(String(text || '').slice(0, 220));
@@ -104,6 +118,22 @@
     speakAuntie(msg);
   }
 
+  function renderPinnedFavorites() {
+    const host = $('#ae-dock-pins');
+    if (!host) return;
+    const pinned = Array.isArray(state.prefs.pinnedFavorites) ? state.prefs.pinnedFavorites : [];
+    const items = PIN_DEFS.filter((d) => pinned.includes(d.id));
+    host.innerHTML = items.map((d) =>
+      `<button type="button" class="ae-pin-btn${d.danger ? ' danger' : ''}" data-pin-id="${esc(d.id)}" title="${esc(d.title)}" aria-label="${esc(d.label)}"><span>${d.icon}</span><span class="ae-pin-lbl">${esc(d.label)}</span></button>`
+    ).join('');
+    host.querySelectorAll('[data-pin-id]').forEach((btn) => {
+      btn.onclick = () => {
+        const def = PIN_DEFS.find((d) => d.id === btn.dataset.pinId);
+        def?.act?.();
+      };
+    });
+  }
+
   // ---------- Theme, Density, Auto-Hide & Layout Application ----------
   function applyPrefs() {
     const p = state.prefs;
@@ -115,6 +145,8 @@
     document.body.classList.toggle('ae-hide-map', Boolean(p.hideMap));
     document.body.classList.toggle('ae-hide-badges', Boolean(p.hideBadges));
     document.body.classList.toggle('ae-v8-handsfree', Boolean(p.handsFree));
+    document.body.classList.toggle('ae-touch-large', Boolean(p.touchLarge));
+    document.body.classList.toggle('ae-visual-only', Boolean(p.visualOnly));
 
     const root = document.documentElement.style;
     root.setProperty('--ae-radius', `${Math.max(4, Math.min(24, Number(p.radius) || 12))}px`);
@@ -146,6 +178,7 @@
         ? '<span>🎙️</span><span>Listening… “Hey Auntie”</span>'
         : '<span>🎤</span><span>Hey Auntie</span>';
     }
+    renderPinnedFavorites();
     if (p.handsFree) wakeChrome();
     else document.body.classList.remove('ae-chrome-idle');
   }
@@ -523,8 +556,20 @@
           <label class="field"><span>Hands-Free Auto-Hide (sec)</span><input type="number" id="c-hide-sec" min="3" max="60" value="${p.autoHideSec}" /></label>
           <div style="display:flex;flex-direction:column;gap:4px;justify-content:center">
             <label class="check-item" style="font-size:.76rem"><input type="checkbox" id="c-unified"${p.unifiedUi ? ' checked' : ''} /> <strong>Unified UI Dock</strong> (turn off for Classic)</label>
+            <label class="check-item" style="font-size:.76rem"><input type="checkbox" id="c-touch"${p.touchLarge ? ' checked' : ''} /> <strong>Large Touch Targets</strong> (44px+ buttons)</label>
+            <label class="check-item" style="font-size:.76rem"><input type="checkbox" id="c-visual"${p.visualOnly ? ' checked' : ''} /> <strong>Visual-Only Replies</strong> (silent banner, no speech)</label>
             <label class="check-item" style="font-size:.76rem"><input type="checkbox" id="c-speak"${p.voiceReply ? ' checked' : ''} /> Spoken Auntie voice replies</label>
             <label class="check-item" style="font-size:.76rem"><input type="checkbox" id="c-wake"${p.wakeWordEnabled ? ' checked' : ''} /> Require “Hey Auntie” wake word</label>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px solid var(--ae-border)">
+          <span style="font-size:.76rem;font-weight:700">Pinned Quick-Tap Buttons on Bottom Dock</span>
+          <div class="ae-pin-picker">
+            ${PIN_DEFS.map((d) => {
+              const checked = (Array.isArray(p.pinnedFavorites) ? p.pinnedFavorites : []).includes(d.id);
+              return `<label class="ae-pin-opt"><input type="checkbox" class="c-pin-chk" data-pid="${esc(d.id)}"${checked ? ' checked' : ''} /><span>${d.icon} ${esc(d.label)}</span></label>`;
+            }).join('')}
           </div>
         </div>
 
@@ -557,8 +602,16 @@
     $('#c-blur', body).oninput = (e) => savePrefs({ blur: Number(e.target.value) });
     $('#c-hide-sec', body).onchange = (e) => savePrefs({ autoHideSec: Number(e.target.value) || 8 });
     $('#c-unified', body).onchange = (e) => savePrefs({ unifiedUi: e.target.checked });
+    $('#c-touch', body).onchange = (e) => savePrefs({ touchLarge: e.target.checked });
+    $('#c-visual', body).onchange = (e) => savePrefs({ visualOnly: e.target.checked });
     $('#c-speak', body).onchange = (e) => savePrefs({ voiceReply: e.target.checked });
     $('#c-wake', body).onchange = (e) => savePrefs({ wakeWordEnabled: e.target.checked });
+    body.querySelectorAll('.c-pin-chk').forEach((chk) => {
+      chk.onchange = () => {
+        const nextPins = Array.from(body.querySelectorAll('.c-pin-chk:checked')).map((el) => el.dataset.pid);
+        savePrefs({ pinnedFavorites: nextPins });
+      };
+    });
     $('#c-hide-cmd', body).onchange = (e) => savePrefs({ hideCmdBar: e.target.checked });
     $('#c-hide-map', body).onchange = (e) => savePrefs({ hideMap: e.target.checked });
     $('#c-hide-badges', body).onchange = (e) => savePrefs({ hideBadges: e.target.checked });
@@ -608,6 +661,7 @@
       </button>
 
       <div class="ae-dock-right">
+        <div class="ae-dock-pins" id="ae-dock-pins" aria-label="Pinned Quick Actions"></div>
         <button type="button" class="ae-dock-btn" id="ae-btn-tools" title="All features organized cleanly">🧰 Tools</button>
         <button type="button" class="ae-dock-btn" id="ae-btn-walltv" title="Zero-touch Wall-TV mode (auto-hide chrome, big text)">📺 Wall TV</button>
         <button type="button" class="ae-dock-btn" id="ae-btn-cust" title="Themes, colors, scale & layout customizer">🎨 Customize</button>
