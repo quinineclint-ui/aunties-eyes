@@ -514,19 +514,96 @@
         }).catch(() => {});
       };
 
+      let diagTimer = null;
+      let streamTimeoutTimer = null;
+      let frameArrived = false;
+      let activeAbort = null;
+      let currentTransport = '';
+
+      const clearStreamTimers = () => {
+        if (diagTimer) { clearInterval(diagTimer); diagTimer = null; }
+        if (streamTimeoutTimer) { clearTimeout(streamTimeoutTimer); streamTimeoutTimer = null; }
+        if (activeAbort) { try { activeAbort.abort(); } catch { /* ignore */ } activeAbort = null; }
+      };
+
+      const renderDiagOverlay = async () => {
+        if (stopped || frameArrived) return;
+        const altQ = quality === 'sub' ? 'main' : 'sub';
+        const altLabel = altQ === 'main' ? 'Try HD (main)' : 'Try SD (sub)';
+        let detail = `Trying ${currentTransport || 'stream'} on ${streamName}…`;
+        if (cam.protocol === 'kp2p') {
+          try {
+            const st = await fetch('/api/kp2p/status', { cache: 'no-store' }).then((r) => r.json());
+            const chNum = Number(cam.channel) || 0;
+            const sess = (st.active || []).find((x) => x.channel === chNum);
+            if (!st.hasPassword) {
+              detail = 'KP2P password missing (Setup → save Hub password).';
+            } else if (st.ffmpeg && !st.ffmpeg.available) {
+              detail = 'ffmpeg not found — re-run INSTALL-AUNTIES-EYES.bat.';
+            } else if (sess) {
+              const errTxt = sess.lastError ? ` • ${sess.lastError}` : '';
+              detail = `CH${chNum + 1} s${sess.stream} (${sess.codec || 'pending'}) in=${Math.round((sess.bytesIn || 0) / 1024)}KB out=${Math.round((sess.bytes || 0) / 1024)}KB${errTxt}`;
+            } else if (st.recentErrors && st.recentErrors.length) {
+              detail = `Last error: ${st.recentErrors[0].message}`;
+            } else {
+              detail = `No active KP2P session yet for CH${chNum + 1} (${currentTransport || 'starting'}).`;
+            }
+          } catch { /* ignore */ }
+        }
+        if (stopped || frameArrived) return;
+        fallbackEl.hidden = false;
+        fallbackEl.innerHTML =
+          `<div style="text-align:center;max-width:92%;display:flex;flex-direction:column;gap:8px;align-items:center">` +
+          `<strong>${escapeHtml(cam.name)}</strong>` +
+          `<div style="font-size:12px;opacity:.85;word-break:break-word">${escapeHtml(detail)}</div>` +
+          `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px">` +
+          `<button type="button" class="btn btn-sm btn-primary" data-diag-q="${altQ}">${altLabel}</button>` +
+          `<button type="button" class="btn btn-sm" data-diag-retry="1">Retry</button>` +
+          `</div></div>`;
+        const qBtn = fallbackEl.querySelector('[data-diag-q]');
+        if (qBtn) {
+          qBtn.onclick = (e) => {
+            e.stopPropagation();
+            state.qualityOverrides[cam.id] = altQ;
+            if (state.view === 'live') renderLiveGrid();
+          };
+        }
+        const rBtn = fallbackEl.querySelector('[data-diag-retry]');
+        if (rBtn) {
+          rBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (state.view === 'live') renderLiveGrid();
+          };
+        }
+      };
+
+      const startDiagLoop = () => {
+        if (diagTimer) return;
+        setTimeout(() => { if (!stopped && !frameArrived) renderDiagOverlay(); }, 5000);
+        diagTimer = setInterval(() => { if (!stopped && !frameArrived) renderDiagOverlay(); }, 5000);
+      };
+
+      const markFrameReady = (transport) => {
+        if (stopped) return;
+        frameArrived = true;
+        clearStreamTimers();
+        fallbackEl.hidden = true;
+        reportLoad(transport);
+        document.dispatchEvent(new CustomEvent('esee:live-frame', { detail: { cameraId: cam.id } }));
+      };
+
       const startMseFallback = () => {
         if (stopped || !('MediaSource' in window)) return startSnapshotPolling();
+        if (ws) { try { ws.close(); } catch { /* ignore */ } ws = null; }
+        if (streamTimeoutTimer) { clearTimeout(streamTimeoutTimer); streamTimeoutTimer = null; }
+        currentTransport = 'MSE';
         const video = document.createElement('video');
         video.className = 'cam-media';
         video.autoplay = true;
         video.muted = true;
         video.playsInline = true;
-        video.addEventListener('loadeddata', () => {
-          if (!stopped) {
-            reportLoad('mse');
-            document.dispatchEvent(new CustomEvent('esee:live-frame', { detail: { cameraId: cam.id } }));
-          }
-        });
+        video.addEventListener('loadeddata', () => markFrameReady('mse'));
+        video.addEventListener('playing', () => markFrameReady('mse'));
         mediaWrap.replaceChildren(video);
         applyZoomTransform(cam.id, video);
 
@@ -537,7 +614,6 @@
           return startSnapshotPolling();
         }
         ws.binaryType = 'arraybuffer';
-        let opened = false;
         let ms;
         let sb;
         const queue = [];
@@ -546,13 +622,31 @@
             try { sb.appendBuffer(queue.shift()); } catch { /* ignore */ }
           }
         };
+        const codecs = ['avc1.640029', 'avc1.4D4029', 'avc1.42E01E'];
+        if (MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"')) {
+          codecs.unshift('hvc1.1.6.L120.90');
+        }
+        if (MediaSource.isTypeSupported('video/mp4; codecs="hev1.1.6.L120.90"')) {
+          codecs.unshift('hev1.1.6.L120.90');
+        }
+        codecs.push('mp4a.40.2');
+
+        streamTimeoutTimer = setTimeout(() => {
+          if (!stopped && !frameArrived) {
+            renderDiagOverlay();
+            if (!sb) {
+              try { ws.close(); } catch { /* ignore */ }
+              startSnapshotPolling();
+            }
+          }
+        }, 12000);
+
         ws.onopen = () => {
-          opened = true;
           ms = new MediaSource();
           video.src = URL.createObjectURL(ms);
           ms.addEventListener('sourceopen', () => {
             if (stopped) return;
-            ws.send(JSON.stringify({ type: 'mse', value: 'avc1.640029,avc1.4D4029,avc1.42E01E,mp4a.40.2' }));
+            ws.send(JSON.stringify({ type: 'mse', value: codecs.join(',') }));
           });
         };
         ws.onmessage = (ev) => {
@@ -564,7 +658,6 @@
                 sb = ms.addSourceBuffer(msg.value);
                 sb.mode = 'segments';
                 sb.addEventListener('updateend', flush);
-                fallbackEl.hidden = true;
               }
             } catch { /* ignore */ }
           } else {
@@ -572,25 +665,32 @@
             flush();
           }
         };
-        ws.onerror = () => { if (!stopped) startSnapshotPolling(); };
-        ws.onclose = () => { if (!stopped && !opened) startSnapshotPolling(); };
+        ws.onerror = () => { if (!stopped && !frameArrived) startSnapshotPolling(); };
+        ws.onclose = () => { if (!stopped && !frameArrived) startSnapshotPolling(); };
       };
 
       const startWebRtc = async () => {
         if (!state.go2rtc.connected || typeof RTCPeerConnection === 'undefined') return startSnapshotPolling();
+        currentTransport = 'WebRTC';
         const video = document.createElement('video');
         video.className = 'cam-media';
         video.autoplay = true;
         video.muted = !cam.audioEnabled;
         video.playsInline = true;
-        video.addEventListener('loadeddata', () => {
-          if (!stopped) {
-            reportLoad('webrtc');
-            document.dispatchEvent(new CustomEvent('esee:live-frame', { detail: { cameraId: cam.id } }));
-          }
-        });
+        video.addEventListener('loadeddata', () => markFrameReady('webrtc'));
+        video.addEventListener('playing', () => markFrameReady('webrtc'));
         mediaWrap.replaceChildren(video);
         applyZoomTransform(cam.id, video);
+
+        let fellBack = false;
+        const fallbackToMse = () => {
+          if (stopped || frameArrived || fellBack) return;
+          fellBack = true;
+          if (streamTimeoutTimer) { clearTimeout(streamTimeoutTimer); streamTimeoutTimer = null; }
+          if (activeAbort) { try { activeAbort.abort(); } catch { /* ignore */ } activeAbort = null; }
+          if (pc) { try { pc.close(); } catch { /* ignore */ } pc = null; }
+          startMseFallback();
+        };
 
         pc = new RTCPeerConnection({ iceServers: [] });
         pc.addTransceiver('video', { direction: 'recvonly' });
@@ -598,33 +698,36 @@
         pc.ontrack = (ev) => {
           if (stopped) return;
           if (!video.srcObject) video.srcObject = ev.streams[0];
-          fallbackEl.hidden = true;
         };
         pc.onconnectionstatechange = () => {
-          if (!stopped && pc.connectionState === 'failed') {
-            try { pc.close(); } catch { /* ignore */ }
-            startMseFallback();
+          if (!stopped && pc && (pc.connectionState === 'failed' || pc.connectionState === 'disconnected')) {
+            fallbackToMse();
           }
         };
+
+        streamTimeoutTimer = setTimeout(fallbackToMse, 9000);
         try {
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
+          activeAbort = new AbortController();
           const res = await fetch(`/go2rtc/api/webrtc?src=${encodeURIComponent(streamName)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/sdp' },
-            body: offer.sdp
+            body: offer.sdp,
+            signal: activeAbort.signal
           });
+          activeAbort = null;
           if (!res.ok) throw new Error(`WebRTC HTTP ${res.status}`);
           const answerSdp = await res.text();
-          if (stopped) return;
+          if (stopped || fellBack) return;
           await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
         } catch {
-          try { pc.close(); } catch { /* ignore */ }
-          startMseFallback();
+          fallbackToMse();
         }
       };
 
       showFallback('Connecting to stream…');
+      startDiagLoop();
       let preferred = 'webrtc';
       try {
         const cache = JSON.parse(localStorage.getItem('ae_fast_transport_v1') || '{}');
@@ -636,6 +739,7 @@
     return {
       stop() {
         stopped = true;
+        clearStreamTimers();
         if (pollTimer) clearTimeout(pollTimer);
         if (ws) { try { ws.close(); } catch { /* ignore */ } }
         if (pc) { try { pc.close(); } catch { /* ignore */ } }
