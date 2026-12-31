@@ -3,6 +3,7 @@
 Self-hosted Windows property camera viewer for **EseeCloud / JA-D300** solar Wi-Fi camera kits (`KP2P` via local Node.js + `go2rtc` + `ffmpeg`), built to stay strictly on your home network (LAN/VPN).
 
 ## Key Features
+- **Unified Hands-Free Command Center (`v8.0`)** — one calm bottom dock (**Auto-Pilot**, glowing **`Hey Auntie`** continuous wake-word voice pill, categorized **Tools Hub**, **Wall TV** zero-touch auto-hide mode, and **Customize Studio** with 5 themes, custom accent color, 10ft+ reading scale, blur/radius sliders, widget toggles, and Export/Import theme JSON).
 - **Live Camera Grid & Resting Thumbnails** — uncropped feeds with slim OSD bars above each camera so battery, signal, and camera timestamps are never obscured.
 - **Overhead Property Map** — 4-point perspective calibration, active line-of-sight cones, Emergency All-4 Live (auto-wakes on detection and pauses Rotate/Solar Saver until quiet), circular identity photo markers & live Info Packets, **permanent Compass Rose** with live **Sun bearing/shadow ray**, accurate **SVG Moon phase disc**, wind arrow, live Open-Meteo weather (rough Lat/Lon), on-camera brightness/IR/haze estimate, and **ambient living layers** (wind-swaying trees, seasonal/time-aware bird flocks, and real-time ADS-B aircraft via `adsb.lol` / OpenSky).
 - **Auntie Voice + Text Command Bar** — search activity, log deliveries/guests, toggle lights/spotlight/siren, switch cameras, refresh weather filters, with safety tiers blocking high-risk commands from outdoor camera microphones.
