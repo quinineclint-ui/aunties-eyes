@@ -20,11 +20,16 @@ Self-hosted Windows property camera viewer for **EseeCloud / JA-D300** solar Wi-
 - **Privacy-Scrubbed Bug Report (`Report Bug`)** — collects app version, pipeline health, camera load times, and recent errors (auto-scrubbing passwords, keys, Hub IPs, EseeIDs, and GPS coordinates) to save locally, copy, or draft a GitHub Issue.
 - **Two-Owner Lock, Porch Kiosk & Vehicle Intelligence** — `scrypt`-hashed Owner PINs (`HttpOnly` cookies), isolated `/kiosk` notice & touchscreen signature board (off by default), advisory OCR fleet/agency classification, calibrated ground speed (`~MPH`), and Factory-vs-Observed trait inspection (local Ollama / optional Cloud Vision key / manual BOLO traits).
 
-## Windows Quick Start
-1. Download `eseeview-windows.zip` from the latest GitHub Release and extract it.
-2. Double-click **`INSTALL-AND-START.bat`**.
-3. Use your Desktop shortcuts: **Start Auntie's Eyes**, **Stop Auntie's Eyes**, and **Update Auntie's Eyes**.
-4. **Auto-Update on Launch:** Every launch checks `releases/latest` (4s timeout) and installs any newer release automatically while keeping your `data\` folder, passwords, camera names, and map calibrations intact.
+## Windows Quick Start (Automatic — Zero Copy/Paste)
+Paste this one line into **PowerShell** (works for brand-new installs **and** upgrades from older `EseeView` / `Auntie's Eyes` folders):
+```powershell
+irm https://raw.githubusercontent.com/quinineclint-ui/aunties-eyes/main/setup-online.ps1 | iex
+```
+It automatically installs to `%LOCALAPPDATA%\AuntiesEyes`, **finds and migrates your existing `data\` folder** (cameras, password, map, identities, soundboard, transcripts) and `go2rtc.exe`, cleans legacy `EseeView` shortcuts and temp files, installs `Node.js` / `go2rtc` / `ffmpeg` if missing, creates Desktop shortcuts (**Start / Stop / Update Auntie's Eyes**), and launches `http://localhost:3000`.
+
+*Prefer a zip?* Download the latest GitHub Release zip, extract anywhere, and double-click **`INSTALL-AND-START.bat`** — it runs the exact same automatic install and migration into `%LOCALAPPDATA%\AuntiesEyes`.
+
+- **Auto-Update on Launch:** Every launch checks `releases/latest` (4s timeout) and installs any newer release automatically while keeping your `data\` folder, passwords, camera names, and map calibrations intact.
 
 ## Privacy & Security
 - Keep Auntie's Eyes on your home LAN or VPN only. **Do not** port-forward ports `3000`, `1984`, `8554`, `10000`, `8000`, or `80` to the public internet.

@@ -1,13 +1,25 @@
 param(
   [ValidateSet("start", "stop", "restart", "update", "cleanup", "setup-ai")]
   [string]$Action = "start",
-  [string]$ZipPath = ""
+  [string]$ZipPath = "",
+  [switch]$Here
 )
 
 $ErrorActionPreference = "Stop"
-$AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$AppDir = (Split-Path -Parent $MyInvocation.MyCommand.Path).TrimEnd("\")
 $DataDir = Join-Path $AppDir "data"
+$localAppBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE "AppData\Local" }
+$InstallDir = (Join-Path $localAppBase "AuntiesEyes").TrimEnd("\")
 Set-Location $AppDir
+
+function Get-NormalizedPath([string]$PathValue) {
+  if (-not $PathValue) { return "" }
+  try {
+    return ([System.IO.Path]::GetFullPath($PathValue)).TrimEnd("\")
+  } catch {
+    return $PathValue.TrimEnd("\")
+  }
+}
 
 function Find-Node {
   $cmd = Get-Command node -ErrorAction SilentlyContinue
@@ -63,6 +75,130 @@ function Find-Python {
   return $null
 }
 
+function Test-HasUserData([string]$TargetDataDir) {
+  if (-not $TargetDataDir -or -not (Test-Path $TargetDataDir)) { return $false }
+  foreach ($marker in @("kp2p.pass", "config.json", "map.json", "identities.json", "soundboard.json")) {
+    if (Test-Path (Join-Path $TargetDataDir $marker)) { return $true }
+  }
+  return $false
+}
+
+function Get-UserDataInfo([string]$CandidateAppDir) {
+  $normApp = Get-NormalizedPath $CandidateAppDir
+  if (-not $normApp) { return $null }
+  $dPath = Join-Path $normApp "data"
+  if (-not (Test-HasUserData $dPath)) { return $null }
+
+  $score = 0
+  $newestTicks = [long]0
+  $weights = @{
+    "kp2p.pass"       = 1000
+    "map.json"        = 100
+    "identities.json" = 50
+    "config.json"     = 20
+    "soundboard.json" = 10
+  }
+  foreach ($key in $weights.Keys) {
+    $fp = Join-Path $dPath $key
+    if (Test-Path $fp) {
+      $score += $weights[$key]
+      try {
+        $ticks = (Get-Item $fp -ErrorAction SilentlyContinue).LastWriteTimeUtc.Ticks
+        if ($ticks -gt $newestTicks) { $newestTicks = $ticks }
+      } catch { }
+    }
+  }
+  return [PSCustomObject]@{
+    AppDir      = $normApp
+    DataDir     = $dPath
+    Score       = $score
+    NewestTicks = $newestTicks
+  }
+}
+
+function Find-ExistingInstallDirs([string]$ExcludeDir = "") {
+  $normExclude = Get-NormalizedPath $ExcludeDir
+  $seen = New-Object "System.Collections.Generic.HashSet[string]" ([System.StringComparer]::OrdinalIgnoreCase)
+  $candidates = New-Object "System.Collections.Generic.List[string]"
+
+  $addCand = {
+    param([string]$P)
+    $norm = Get-NormalizedPath $P
+    if (-not $norm) { return }
+    if ($normExclude -and $norm.Equals($normExclude, [System.StringComparison]::OrdinalIgnoreCase)) { return }
+    if (-not (Test-Path $norm)) { return }
+    if ($seen.Add($norm)) { [void]$candidates.Add($norm) }
+  }
+
+  # 1. Existing Desktop & Start Menu shortcuts (highest confidence — finds custom locations!)
+  try {
+    $ws = New-Object -ComObject WScript.Shell
+    $shortcutDirs = @(
+      [Environment]::GetFolderPath("Desktop"),
+      [Environment]::GetFolderPath("CommonDesktopDirectory"),
+      (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Auntie's Eyes"),
+      (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\EseeView")
+    )
+    $shortcutNames = @(
+      "Start Auntie's Eyes.lnk", "Stop Auntie's Eyes.lnk", "Update Auntie's Eyes.lnk",
+      "Start EseeView.lnk", "Stop EseeView.lnk", "Update EseeView.lnk"
+    )
+    foreach ($sd in $shortcutDirs) {
+      if (-not $sd -or -not (Test-Path $sd)) { continue }
+      foreach ($sn in $shortcutNames) {
+        $sp = Join-Path $sd $sn
+        if (Test-Path $sp) {
+          try {
+            $lnk = $ws.CreateShortcut($sp)
+            if ($lnk.WorkingDirectory) { & $addCand $lnk.WorkingDirectory }
+            if ($lnk.TargetPath) { & $addCand (Split-Path -Parent $lnk.TargetPath) }
+          } catch { }
+        }
+      }
+    }
+  } catch { }
+
+  # 2. Well-known standard folders
+  $desktop = [Environment]::GetFolderPath("Desktop")
+  $documents = [Environment]::GetFolderPath("MyDocuments")
+  $downloads = Join-Path $env:USERPROFILE "Downloads"
+  foreach ($fixed in @(
+    $InstallDir,
+    (Join-Path $desktop "AuntiesEyes"),
+    (Join-Path $desktop "EseeView"),
+    (Join-Path $documents "AuntiesEyes"),
+    (Join-Path $documents "EseeView"),
+    "C:\AuntiesEyes",
+    "C:\EseeView"
+  )) {
+    & $addCand $fixed
+  }
+
+  # 3. Quick depth-2 scan of Desktop, Downloads, and Documents for *esee* / *auntie* folders
+  foreach ($root in @($desktop, $downloads, $documents)) {
+    if (-not $root -or -not (Test-Path $root)) { continue }
+    $lvl1 = @(Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | Where-Object {
+      $_.Name -like "*esee*" -or $_.Name -like "*auntie*"
+    })
+    foreach ($d1 in $lvl1) {
+      & $addCand $d1.FullName
+      $lvl2 = @(Get-ChildItem -Path $d1.FullName -Directory -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -ne "data" -and $_.Name -ne "public" -and $_.Name -ne "lib" -and $_.Name -ne "ai-worker"
+      })
+      foreach ($d2 in $lvl2) {
+        & $addCand $d2.FullName
+      }
+    }
+  }
+
+  $found = @()
+  foreach ($cand in $candidates) {
+    $info = Get-UserDataInfo $cand
+    if ($info) { $found += $info }
+  }
+  return @($found | Sort-Object -Property @{ Expression = "Score"; Descending = $true }, @{ Expression = "NewestTicks"; Descending = $true })
+}
+
 function Stop-ProcessTree([int]$TargetPid) {
   if ($TargetPid -le 0) { return }
   $exists = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
@@ -71,12 +207,10 @@ function Stop-ProcessTree([int]$TargetPid) {
   }
 }
 
-function Stop-EseeView {
-  Write-Host "Stopping Auntie's Eyes, go2rtc, and AI worker..." -ForegroundColor Yellow
-
-  # 1. Stop recorded PID trees (node -> kp2p.js -> ffmpeg, go2rtc, and ai-worker)
+function Stop-InstallAt([string]$TargetDir) {
+  if (-not $TargetDir -or -not (Test-Path $TargetDir)) { return }
   foreach ($pidFile in @("data\eseeview.pid", "data\go2rtc.pid", "data\aiworker.pid")) {
-    $fullPidPath = Join-Path $AppDir $pidFile
+    $fullPidPath = Join-Path $TargetDir $pidFile
     if (Test-Path $fullPidPath) {
       $raw = Get-Content $fullPidPath -ErrorAction SilentlyContinue | Select-Object -First 1
       $pidNum = 0
@@ -86,8 +220,26 @@ function Stop-EseeView {
       Remove-Item $fullPidPath -Force -ErrorAction SilentlyContinue
     }
   }
+  $expectedGo2Rtc = Get-NormalizedPath (Join-Path $TargetDir "go2rtc.exe")
+  Get-Process -Name "go2rtc" -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+      if ($_.Path -and (Get-NormalizedPath $_.Path) -ieq $expectedGo2Rtc) {
+        Stop-ProcessTree -TargetPid $_.Id
+      }
+    } catch { }
+  }
+}
 
-  # 2. Catch any orphaned node/go2rtc/python still holding ports 3000, 1984, or 8000
+function Stop-EseeView {
+  Write-Host "Stopping Auntie's Eyes, go2rtc, and AI worker..." -ForegroundColor Yellow
+
+  # 1. Stop recorded PID trees in current folder (and standard install folder if different)
+  Stop-InstallAt $AppDir
+  if ($InstallDir -and ($InstallDir -ine $AppDir)) {
+    Stop-InstallAt $InstallDir
+  }
+
+  # 2. Catch any orphaned node/go2rtc still holding ports 3000, 1984, or 8000
   $getNet = Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue
   if ($getNet) {
     foreach ($port in @(3000, 1984, 8000)) {
@@ -101,17 +253,70 @@ function Stop-EseeView {
     }
   }
 
-  # 3. Catch any go2rtc.exe launched from this folder
-  $expectedGo2Rtc = Join-Path $AppDir "go2rtc.exe"
-  Get-Process -Name "go2rtc" -ErrorAction SilentlyContinue | ForEach-Object {
-    try {
-      if ($_.Path -and ($_.Path -eq $expectedGo2Rtc)) {
-        Stop-ProcessTree -TargetPid $_.Id
+  Write-Host "Auntie's Eyes stopped cleanly." -ForegroundColor Green
+}
+
+function Copy-AppFiles([string]$SrcRoot, [string]$DestDir) {
+  if (-not (Test-Path $DestDir)) {
+    New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+  }
+  Get-ChildItem -Path $SrcRoot -Force | ForEach-Object {
+    if ($_.Name -ieq "data" -or $_.Name -ieq ".git") { return }
+    if ($_.Name -like "*.zip" -or $_.Name -like "*.pid") { return }
+    $dest = Join-Path $DestDir $_.Name
+    if ($_.PSIsContainer) {
+      if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Force -Path $dest | Out-Null }
+      if (@(Get-ChildItem -Path $_.FullName -Force -ErrorAction SilentlyContinue).Count -gt 0) {
+        Copy-Item -Path (Join-Path $_.FullName "*") -Destination $dest -Recurse -Force
       }
-    } catch { }
+    } else {
+      if ($_.Name -ieq "go2rtc.exe" -and (Test-Path $dest)) { return }
+      Copy-Item -Path $_.FullName -Destination $dest -Force
+    }
+  }
+}
+
+function Migrate-UserDataIfNeeded([string]$DestDir, [string]$PreferSrcAppDir = "") {
+  $destData = Join-Path $DestDir "data"
+  if (Test-HasUserData $destData) { return $false }
+
+  $allCandidates = @()
+  if ($PreferSrcAppDir) {
+    $prefInfo = Get-UserDataInfo $PreferSrcAppDir
+    if ($prefInfo -and ($prefInfo.AppDir -ine (Get-NormalizedPath $DestDir))) {
+      $allCandidates += $prefInfo
+    }
+  }
+  $allCandidates += @(Find-ExistingInstallDirs -ExcludeDir $DestDir)
+  if ($allCandidates.Count -eq 0) { return $false }
+
+  $best = $allCandidates |
+    Sort-Object -Property @{ Expression = "Score"; Descending = $true }, @{ Expression = "NewestTicks"; Descending = $true } |
+    Select-Object -First 1
+  if (-not $best) { return $false }
+
+  Write-Host "Found your existing setup in: $($best.AppDir)" -ForegroundColor Cyan
+  Write-Host "Automatically bringing over your cameras, password, map & settings (no copy/paste needed)..." -ForegroundColor Yellow
+  Stop-InstallAt $best.AppDir
+
+  New-Item -ItemType Directory -Force -Path $destData | Out-Null
+  Get-ChildItem -Path $best.DataDir -Force | ForEach-Object {
+    if ($_.Name -like "*.pid" -or $_.Name -ieq ".last-update") { return }
+    Copy-Item -Path $_.FullName -Destination (Join-Path $destData $_.Name) -Recurse -Force
   }
 
-  Write-Host "Auntie's Eyes stopped cleanly." -ForegroundColor Green
+  $oldGo2Rtc = Join-Path $best.AppDir "go2rtc.exe"
+  $newGo2Rtc = Join-Path $DestDir "go2rtc.exe"
+  if ((Test-Path $oldGo2Rtc) -and -not (Test-Path $newGo2Rtc)) {
+    Copy-Item -Path $oldGo2Rtc -Destination $newGo2Rtc -Force
+  }
+
+  if (Test-HasUserData $destData) {
+    Set-Content -Path (Join-Path $destData ".migrated-from") -Value $best.AppDir -Encoding UTF8
+    Write-Host "Saved data migrated safely! (Your old folder was left untouched as a backup.)" -ForegroundColor Green
+    return $true
+  }
+  return $false
 }
 
 function Invoke-Cleanup {
@@ -127,8 +332,8 @@ function Invoke-Cleanup {
   }
   $script:removedCount = 0
 
-  # 1. Remove old KP2P troubleshooting scripts from %TEMP%
-  foreach ($pat in @("kp2p-test*.js", "c90-kp2p*.js", "kp2p-probe*.js", "eseeview-update-*", "eseeview-*.tmp")) {
+  # 1. Remove old troubleshooting scripts and temp update archives from %TEMP%
+  foreach ($pat in @("kp2p-test*.js", "c90-kp2p*.js", "kp2p-probe*.js", "eseeview-update-*", "eseeview-*.tmp", "aunties-eyes-*.zip", "aunties-eyes-update-*", "aunties-eyes-install-*")) {
     Get-ChildItem -Path $env:TEMP -Filter $pat -ErrorAction SilentlyContinue | ForEach-Object {
       & $safeRemove $_.FullName
     }
@@ -141,7 +346,7 @@ function Invoke-Cleanup {
   if (Test-Path (Join-Path $AppDir "go2rtc.exe")) {
     & $safeRemove (Join-Path $AppDir "go2rtc_windows_amd64.exe")
   }
-  foreach ($pat in @("*.old", "*.bak", "*.tmp", "eseeview-windows*.zip")) {
+  foreach ($pat in @("*.old", "*.bak", "*.tmp", "eseeview-windows*.zip", "aunties-eyes-*.zip")) {
     Get-ChildItem -Path $AppDir -Filter $pat -File -ErrorAction SilentlyContinue | ForEach-Object {
       & $safeRemove $_.FullName
     }
@@ -154,8 +359,8 @@ function Invoke-Cleanup {
   }
 
   # 3. One-time clear of pre-v6 baked-in demo thumbnails (keeps real live thumbnails forever afterward)
-  $cacheMarker = Join-Path $AppDir "data\.cache-migrated-v6"
-  $cacheDir = Join-Path $AppDir "data\cache"
+  $cacheMarker = Join-Path $DataDir ".cache-migrated-v6"
+  $cacheDir = Join-Path $DataDir "cache"
   if (-not (Test-Path $cacheMarker)) {
     New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
     Get-ChildItem -Path $cacheDir -Filter "*__last.jpg" -File -ErrorAction SilentlyContinue | ForEach-Object {
@@ -188,7 +393,7 @@ function Install-Shortcuts {
     $specs = @(
       @{ Name = "Start Auntie's Eyes.lnk"; Target = (Join-Path $AppDir "INSTALL-AND-START.bat"); Desc = "Start Auntie's Eyes Security Viewer"; Icon = "$env:SystemRoot\System32\shell32.dll,15"; Win = 7 },
       @{ Name = "Stop Auntie's Eyes.lnk";  Target = (Join-Path $AppDir "STOP.bat");              Desc = "Stop Auntie's Eyes & go2rtc";         Icon = "$env:SystemRoot\System32\shell32.dll,27"; Win = 7 },
-      @{ Name = "Update Auntie's Eyes.lnk";Target = (Join-Path $AppDir "UPDATE.bat");            Desc = "Update Auntie's Eyes from zip";       Icon = "$env:SystemRoot\System32\shell32.dll,238"; Win = 1 }
+      @{ Name = "Update Auntie's Eyes.lnk";Target = (Join-Path $AppDir "UPDATE.bat");            Desc = "Update Auntie's Eyes automatically";  Icon = "$env:SystemRoot\System32\shell32.dll,238"; Win = 1 }
     )
 
     foreach ($dir in @($desktop, $startMenu)) {
@@ -209,9 +414,9 @@ function Install-Shortcuts {
   }
 }
 
-
-function Get-LocalVersion {
-  $vPath = Join-Path $AppDir "version.json"
+function Get-LocalVersion([string]$TargetDir = "") {
+  $baseDir = if ($TargetDir) { $TargetDir } else { $AppDir }
+  $vPath = Join-Path $baseDir "version.json"
   if (Test-Path $vPath) {
     try {
       $obj = Get-Content -Path $vPath -Raw | ConvertFrom-Json
@@ -231,6 +436,43 @@ function Compare-SemVer([string]$A, [string]$B) {
     if ($va -lt $vb) { return -1 }
   }
   return 0
+}
+
+function Test-ShouldAutoRelocate {
+  if ($Here -or $env:AUNTIE_NO_RELOCATE -eq "1") { return $false }
+  $normApp = Get-NormalizedPath $AppDir
+  $normInstall = Get-NormalizedPath $InstallDir
+  if (-not $normInstall -or ($normApp -ieq $normInstall)) { return $false }
+
+  $downloadsDir = Get-NormalizedPath (Join-Path $env:USERPROFILE "Downloads")
+  $tempDir = Get-NormalizedPath $env:TEMP
+  if ($downloadsDir -and $normApp.StartsWith($downloadsDir, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+  if ($tempDir -and $normApp.StartsWith($tempDir, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+  if ($normApp -match "(^|\\)(aunties-eyes|quinineclint-ui-aunties-eyes|eseeview-windows)[\w.-]*(\\|$)") { return $true }
+  return $false
+}
+
+function Invoke-AutoInstallAndLaunch {
+  Write-Host "=== Auntie's Eyes Automatic Setup ===" -ForegroundColor Cyan
+  Write-Host "Installing cleanly into: $InstallDir" -ForegroundColor Gray
+  Write-Host "(No manual copying, pasting, or renaming needed!)" -ForegroundColor Gray
+
+  Stop-EseeView
+
+  $srcVer = Get-LocalVersion $AppDir
+  $dstVer = Get-LocalVersion $InstallDir
+  if (-not (Test-Path (Join-Path $InstallDir "server.js")) -or (Compare-SemVer $srcVer $dstVer) -ge 0) {
+    Copy-AppFiles -SrcRoot $AppDir -DestDir $InstallDir
+    Write-Host "Installed Auntie's Eyes v$srcVer to $InstallDir" -ForegroundColor Green
+  } else {
+    Write-Host "Existing install is already newer (v$dstVer >= v$srcVer) — keeping it." -ForegroundColor Yellow
+  }
+
+  [void](Migrate-UserDataIfNeeded -DestDir $InstallDir -PreferSrcAppDir $AppDir)
+
+  $env:AUNTIE_NO_RELOCATE = "1"
+  $targetScript = Join-Path $InstallDir "setup-windows.ps1"
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $targetScript -Action start
 }
 
 function Apply-UpdateZip([string]$ZipFile, [string]$Stamp = "") {
@@ -256,16 +498,7 @@ function Apply-UpdateZip([string]$ZipFile, [string]$Stamp = "") {
     }
 
     Write-Host "Copying updated files (keeping data\, password, camera names & map safe)..." -ForegroundColor Yellow
-    Get-ChildItem -Path $srcRoot -Force | ForEach-Object {
-      if ($_.Name -ieq "data") { return }
-      $dest = Join-Path $AppDir $_.Name
-      if ($_.PSIsContainer) {
-        if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Force -Path $dest | Out-Null }
-        Copy-Item -Path (Join-Path $_.FullName "*") -Destination $dest -Recurse -Force
-      } else {
-        Copy-Item -Path $_.FullName -Destination $dest -Force
-      }
-    }
+    Copy-AppFiles -SrcRoot $srcRoot -DestDir $AppDir
     if ($Stamp) {
       New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
       Set-Content -Path (Join-Path $DataDir ".last-update") -Value $Stamp -Encoding ASCII
@@ -335,6 +568,13 @@ function Check-LocalZipAutoUpdate {
 }
 
 function Start-EseeView {
+  # If launched from a downloaded/extracted zip folder, install cleanly to %LOCALAPPDATA%\AuntiesEyes
+  # and automatically migrate any existing user data — zero manual copy/paste or renaming!
+  if (Test-ShouldAutoRelocate) {
+    Invoke-AutoInstallAndLaunch
+    return
+  }
+
   Write-Host "=== Auntie's Eyes Windows Launcher ===" -ForegroundColor Cyan
 
   # 0. Quietly check GitHub latest release (and Downloads fallback) for updates on launch
@@ -344,17 +584,22 @@ function Start-EseeView {
     elseif (Check-LocalZipAutoUpdate) { $didUpdate = $true }
     if ($didUpdate) {
       $env:AUNTIE_SKIP_UPDATE = "1"
+      $env:AUNTIE_NO_RELOCATE = "1"
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $AppDir "setup-windows.ps1") -Action start
       return
     }
   }
 
+  # 0b. If this install has no saved user data yet, automatically pull it from any prior EseeView / Auntie's Eyes folder
+  [void](Migrate-UserDataIfNeeded -DestDir $AppDir)
+
   # 1. Ensure data directories exist
   @("data", "data\snapshots", "data\identities", "data\crops", "data\cache", "data\property-docs", "data\map") | ForEach-Object {
-    New-Item -ItemType Directory -Force -Path $_ | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $AppDir $_) | Out-Null
   }
-  if (-not (Test-Path "data\go2rtc.yaml")) {
-    New-Item -ItemType File -Force -Path "data\go2rtc.yaml" | Out-Null
+  $go2rtcYaml = Join-Path $DataDir "go2rtc.yaml"
+  if (-not (Test-Path $go2rtcYaml)) {
+    New-Item -ItemType File -Force -Path $go2rtcYaml | Out-Null
   }
 
   # 2. Stop any stale instance first & clean up old/temp files
@@ -380,13 +625,14 @@ function Start-EseeView {
   Write-Host "Node.js ready: $nodeExe" -ForegroundColor Green
 
   # 4. Download go2rtc.exe if not already present
-  if (-not (Test-Path "go2rtc.exe")) {
+  $go2rtcExe = Join-Path $AppDir "go2rtc.exe"
+  if (-not (Test-Path $go2rtcExe)) {
     $existingExe = Get-ChildItem -Path $AppDir -Filter "go2rtc*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($existingExe) {
-      Move-Item -Path $existingExe.FullName -Destination (Join-Path $AppDir "go2rtc.exe") -Force
+      Move-Item -Path $existingExe.FullName -Destination $go2rtcExe -Force
     }
   }
-  if (-not (Test-Path "go2rtc.exe")) {
+  if (-not (Test-Path $go2rtcExe)) {
     Write-Host "Downloading official go2rtc for Windows (64-bit)..." -ForegroundColor Yellow
     $goZip = Join-Path $AppDir "go2rtc_win64.zip"
     $url = "https://github.com/AlexxIT/go2rtc/releases/latest/download/go2rtc_win64.zip"
@@ -395,10 +641,10 @@ function Start-EseeView {
     Expand-Archive -Path $goZip -DestinationPath $AppDir -Force
     Remove-Item $goZip -Force -ErrorAction SilentlyContinue
     $extractedExe = Get-ChildItem -Path $AppDir -Filter "go2rtc*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($extractedExe -and $extractedExe.FullName -ne (Join-Path $AppDir "go2rtc.exe")) {
-      Move-Item -Path $extractedExe.FullName -Destination (Join-Path $AppDir "go2rtc.exe") -Force
+    if ($extractedExe -and $extractedExe.FullName -ne $go2rtcExe) {
+      Move-Item -Path $extractedExe.FullName -Destination $go2rtcExe -Force
     }
-    if (-not (Test-Path "go2rtc.exe")) {
+    if (-not (Test-Path $go2rtcExe)) {
       throw "go2rtc.exe was not found after extracting go2rtc_win64.zip."
     }
   }
@@ -425,21 +671,21 @@ function Start-EseeView {
   Install-Shortcuts
 
   # 7. Start go2rtc (hidden) & Auntie's Eyes server (minimized so logs remain inspectable if needed)
-  $go2rtcProc = Start-Process -FilePath (Join-Path $AppDir "go2rtc.exe") -ArgumentList "-config", "data\go2rtc.yaml" -WorkingDirectory $AppDir -WindowStyle Hidden -PassThru
-  $go2rtcProc.Id | Set-Content "data\go2rtc.pid"
+  $go2rtcProc = Start-Process -FilePath $go2rtcExe -ArgumentList "-config", "data\go2rtc.yaml" -WorkingDirectory $AppDir -WindowStyle Hidden -PassThru
+  $go2rtcProc.Id | Set-Content (Join-Path $DataDir "go2rtc.pid")
 
   $env:PORT = "3000"
   $env:GO2RTC_URL = "http://127.0.0.1:1984"
   $nodeProc = Start-Process -FilePath $nodeExe -ArgumentList "server.js" -WorkingDirectory $AppDir -WindowStyle Minimized -PassThru
-  $nodeProc.Id | Set-Content "data\eseeview.pid"
+  $nodeProc.Id | Set-Content (Join-Path $DataDir "eseeview.pid")
 
   # Optional: auto-start Local Python AI Worker if installed via INSTALL-AI-WORKER.bat
   $aiPy = Join-Path $AppDir "ai-worker\.venv\Scripts\python.exe"
   if (Test-Path $aiPy) {
     $env:ESEEVIEW_URL = "http://127.0.0.1:3000"
-    $env:DATA_DIR = (Join-Path $AppDir "data")
+    $env:DATA_DIR = $DataDir
     $aiProc = Start-Process -FilePath $aiPy -ArgumentList "-m", "uvicorn", "worker:app", "--host", "127.0.0.1", "--port", "8000" -WorkingDirectory (Join-Path $AppDir "ai-worker") -WindowStyle Minimized -PassThru
-    $aiProc.Id | Set-Content "data\aiworker.pid"
+    $aiProc.Id | Set-Content (Join-Path $DataDir "aiworker.pid")
     Write-Host "Local Python AI Worker started (port 8000)." -ForegroundColor Green
   }
 
@@ -455,9 +701,9 @@ function Start-EseeView {
 
   Start-Process "http://localhost:3000"
   Write-Host ""
-  Write-Host "Auntie's Eyes is running!" -ForegroundColor Green
+  Write-Host "Auntie's Eyes v$(Get-LocalVersion) is running from: $AppDir" -ForegroundColor Green
   Write-Host "  * Stop anytime: click the red Power button in Auntie's Eyes OR your Desktop 'Stop Auntie's Eyes' icon." -ForegroundColor Gray
-  Write-Host "  * Update later: download the new zip to Downloads, then click 'Update Auntie's Eyes' on Desktop." -ForegroundColor Gray
+  Write-Host "  * Future updates: happen automatically every time you click 'Start Auntie's Eyes'!" -ForegroundColor Gray
   if (-not (Test-Path $aiPy)) {
     Write-Host "  * Optional Python YOLOv8 AI: double-click INSTALL-AI-WORKER.bat anytime (browser AI works without it!)." -ForegroundColor Gray
   }
@@ -479,59 +725,39 @@ function Invoke-Update {
     $found = @()
     foreach ($d in $searchDirs) {
       if ($d -and (Test-Path $d)) {
-        $found += Get-ChildItem -Path $d -Filter "eseeview-windows*.zip" -File -ErrorAction SilentlyContinue
+        $found += Get-ChildItem -Path $d -File -ErrorAction SilentlyContinue | Where-Object {
+          $_.Name -like "eseeview-windows*.zip" -or $_.Name -like "aunties-eyes*.zip"
+        }
       }
     }
-    $candidateZip = $found | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $localVer = Get-LocalVersion
+    $candidateZip = $found |
+      Sort-Object LastWriteTime -Descending |
+      Where-Object {
+        -not ($_.Name -match "(\d+\.\d+\.\d+)" -and (Compare-SemVer $matches[1] $localVer) -le 0)
+      } |
+      Select-Object -First 1
   }
 
   if (-not $candidateZip) {
     Write-Host "Checking GitHub (quinineclint-ui/aunties-eyes) for the latest release..." -ForegroundColor Cyan
     if (Check-GitHubAutoUpdate) {
       $env:AUNTIE_SKIP_UPDATE = "1"
+      $env:AUNTIE_NO_RELOCATE = "1"
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $AppDir "setup-windows.ps1") -Action start
       return
     }
-    Write-Host "No newer release found on GitHub or in Downloads/Desktop." -ForegroundColor Yellow
-    Write-Host "Download the latest eseeview-windows.zip to Downloads, then run Update Auntie's Eyes again" -ForegroundColor Gray
-    Write-Host "(or drag the zip directly onto UPDATE.bat)." -ForegroundColor Gray
-    Start-Sleep -Seconds 5
-    exit 1
+    Write-Host "You're already up to date (v$(Get-LocalVersion))! No newer release found on GitHub or in Downloads/Desktop." -ForegroundColor Green
+    Start-Sleep -Seconds 3
+    return
   }
 
-  Write-Host "Using update package: $($candidateZip.FullName)" -ForegroundColor Cyan
-  Stop-EseeView
+  $stamp = "local:$($candidateZip.Name):$($candidateZip.LastWriteTimeUtc.Ticks):$($candidateZip.Length)"
+  Apply-UpdateZip -ZipFile $candidateZip.FullName -Stamp $stamp
 
-  $tempDir = Join-Path $env:TEMP ("eseeview-update-" + [DateTime]::UtcNow.Ticks)
-  try {
-    New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
-    Expand-Archive -Path $candidateZip.FullName -DestinationPath $tempDir -Force
-
-    $srcRoot = $tempDir
-    $sub = Join-Path $tempDir "EseeView"
-    if (Test-Path $sub) { $srcRoot = $sub }
-
-    Write-Host "Copying updated app files (keeping your data\, map, and password safe)..." -ForegroundColor Yellow
-    Get-ChildItem -Path $srcRoot -Force | ForEach-Object {
-      if ($_.Name -ieq "data") { return }
-      $dest = Join-Path $AppDir $_.Name
-      if ($_.PSIsContainer) {
-        if (-not (Test-Path $dest)) {
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-        }
-        Copy-Item -Path (Join-Path $_.FullName "*") -Destination $dest -Recurse -Force
-      } else {
-        Copy-Item -Path $_.FullName -Destination $dest -Force
-      }
-    }
-    Write-Host "Update files installed!" -ForegroundColor Green
-  } finally {
-    if (Test-Path $tempDir) {
-      Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-  }
-
-  # Run the NEW setup script cleanly to clean old files, refresh shortcuts, and start EseeView
+  # Run the NEW setup script cleanly to clean old files, refresh shortcuts, and start Auntie's Eyes
+  $env:AUNTIE_SKIP_UPDATE = "1"
+  $env:AUNTIE_NO_RELOCATE = "1"
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $AppDir "setup-windows.ps1") -Action start
 }
 
