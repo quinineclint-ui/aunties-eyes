@@ -6,6 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$DataDir = Join-Path $AppDir "data"
 Set-Location $AppDir
 
 function Find-Node {
@@ -320,8 +321,12 @@ function Check-LocalZipAutoUpdate {
       }
     }
   }
+  $localVer = Get-LocalVersion
   $latest = $found | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $latest) { return $false }
+  if ($latest.Name -match "(\d+\.\d+\.\d+)" -and (Compare-SemVer $matches[1] $localVer) -le 0) {
+    return $false
+  }
   $stamp = "local:$($latest.Name):$($latest.LastWriteTimeUtc.Ticks):$($latest.Length)"
   if ($stamp -eq $lastStamp) { return $false }
   Write-Host "Found newer zip in Downloads/Desktop: $($latest.Name). Updating automatically..." -ForegroundColor Green
