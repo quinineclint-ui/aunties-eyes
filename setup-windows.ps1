@@ -130,7 +130,7 @@ function Find-ExistingInstallDirs([string]$ExcludeDir = "") {
     if ($seen.Add($norm)) { [void]$candidates.Add($norm) }
   }
 
-  # 1. Existing Desktop & Start Menu shortcuts (highest confidence — finds custom locations!)
+  # 1. Existing Desktop & Start Menu shortcuts (highest confidence - finds custom locations!)
   try {
     $ws = New-Object -ComObject WScript.Shell
     $shortcutDirs = @(
@@ -465,7 +465,7 @@ function Invoke-AutoInstallAndLaunch {
     Copy-AppFiles -SrcRoot $AppDir -DestDir $InstallDir
     Write-Host "Installed Auntie's Eyes v$srcVer to $InstallDir" -ForegroundColor Green
   } else {
-    Write-Host "Existing install is already newer (v$dstVer >= v$srcVer) — keeping it." -ForegroundColor Yellow
+    Write-Host "Existing install is already newer (v$dstVer >= v$srcVer) - keeping it." -ForegroundColor Yellow
   }
 
   [void](Migrate-UserDataIfNeeded -DestDir $InstallDir -PreferSrcAppDir $AppDir)
@@ -533,7 +533,7 @@ function Check-GitHubAutoUpdate {
       return $true
     }
   } catch {
-    # Offline or rate-limited — continue launching cleanly without delay
+    # Offline or rate-limited - continue launching cleanly without delay
   }
   return $false
 }
@@ -569,7 +569,7 @@ function Check-LocalZipAutoUpdate {
 
 function Start-EseeView {
   # If launched from a downloaded/extracted zip folder, install cleanly to %LOCALAPPDATA%\AuntiesEyes
-  # and automatically migrate any existing user data — zero manual copy/paste or renaming!
+  # and automatically migrate any existing user data - zero manual copy/paste or renaming!
   if (Test-ShouldAutoRelocate) {
     Invoke-AutoInstallAndLaunch
     return

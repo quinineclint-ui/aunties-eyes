@@ -1,4 +1,4 @@
-# Auntie's Eyes — One-Line Automatic Windows Installer & Upgrader
+# Auntie's Eyes - One-Line Automatic Windows Installer & Upgrader
 # Usage (PowerShell):
 #   irm https://raw.githubusercontent.com/quinineclint-ui/aunties-eyes/main/setup-online.ps1 | iex
 #
@@ -36,7 +36,7 @@ try {
     $dlUrl = $rel.zipball_url
   }
 } catch {
-  Write-Host "GitHub release check hit a limit — falling back to latest main branch..." -ForegroundColor Yellow
+  Write-Host "GitHub release check hit a limit - falling back to latest main branch..." -ForegroundColor Yellow
 }
 
 $ticks = [DateTime]::UtcNow.Ticks
